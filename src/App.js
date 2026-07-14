@@ -1599,8 +1599,7 @@ function ReviewsSection() {
       .catch(() => {});
   }, []);
 
-  const allReviews = [...realReviews, ...TESTIMONIALS];
-  const total = allReviews.length;
+ 
 
   // Real approved reviews first, then fallback hardcoded testimonials
   const allReviews = [...realReviews, ...TESTIMONIALS];
