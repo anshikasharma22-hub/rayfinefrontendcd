@@ -2061,8 +2061,8 @@ function Shop({ cart, setCart, wishlist, setWishlist }) {
          {["All", "Earring", "Necklace", "Pendants", "Bracelet", "Bangles", "Ring", "Anklet", "Gemstone Charm", "Sale"].map(cat => (
             <button
               key={cat}
-              className={`cat-tab ${(cat === "Sale 🔥" ? category === "sale" : category === cat) ? "active" : ""}`}
-              onClick={() => setCategory(cat === "Sale 🔥" ? "sale" : cat)}
+              className={`cat-tab ${(cat === "Sale" ? category === "sale" : category === cat) ? "active" : ""}`}
+              onClick={() => setCategory(cat === "Sale" ? "sale" : cat)}
             >
               {cat}
             </button>
@@ -2394,6 +2394,8 @@ function Footer() {
     { name: "Alibaba", url: "https://in1106006028sfve.m.trustpass.alibaba.com/?wx_navbar_transparent=true&wx_screen_direc=portrait&productId=10000043022219&from=detail_company_card" },
     { name: "Amazon", url: "https://www.amazon.com/dp/B0H3KYLX1C" },
   ].map(p => (
+
+   <a
     key={p.name}
       href={p.url}
       target="_blank"
