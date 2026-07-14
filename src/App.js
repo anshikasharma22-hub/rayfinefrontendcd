@@ -2172,7 +2172,28 @@ function Terms() {
     </div>
   );
 }
-
+// ─────────────────────────────────────────────
+// NOT FOUND (404)
+// ─────────────────────────────────────────────
+function NotFound() {
+  return (
+    <div className="page-content" style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "60vh", textAlign: "center", padding: "60px 20px" }}>
+      <div>
+        <div style={{ fontSize: "56px", marginBottom: "16px" }}>💎</div>
+        <h1 style={{ fontFamily: "Playfair Display, serif", fontSize: "clamp(32px, 5vw, 48px)", fontWeight: 300, fontStyle: "italic", color: "var(--text)", marginBottom: "12px" }}>
+          Page Not Found
+        </h1>
+        <p style={{ color: "var(--text-muted)", fontSize: "14px", marginBottom: "32px", maxWidth: "400px", margin: "0 auto 32px" }}>
+          The page you're looking for doesn't exist or may have been moved.
+        </p>
+        <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap" }}>
+          <Link to="/" className="btn-primary">Back to Home</Link>
+          <Link to="/shop" className="btn-outline" style={{ color: "var(--primary)", borderColor: "var(--primary)" }}>Shop Collection</Link>
+        </div>
+      </div>
+    </div>
+  );
+}
 // ─────────────────────────────────────────────
 // FOOTER
 // ─────────────────────────────────────────────
@@ -2438,9 +2459,6 @@ function CustomerAccount({ userAuth }) {
   );
 }
 
-// ─────────────────────────────────────────────
-// APP INNER
-// ─────────────────────────────────────────────
 // ─────────────────────────────────────────────
 // APP INNER
 // ─────────────────────────────────────────────
