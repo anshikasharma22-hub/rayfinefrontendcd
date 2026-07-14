@@ -1,7 +1,24 @@
-
-import React, { useState, useContext } from "react";
+import React, { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useCurrency } from "./App";
+
+const API_BASE = "https://rayfinesite-3.onrender.com";
+
+// ── Load Razorpay checkout.js script once, reuse if already loaded ──
+function loadRazorpayScript() {
+  return new Promise((resolve) => {
+    if (window.Razorpay) {
+      resolve(true);
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
 function Checkout({ cart, setCart }) {
   const navigate = useNavigate();
   const { currency } = useCurrency();
@@ -13,6 +30,7 @@ function Checkout({ cart, setCart }) {
   const [couponMsg, setCouponMsg] = useState("");
   const [loading, setLoading] = useState(false);
   const [orderPlaced, setOrderPlaced] = useState(false);
+  const [paymentError, setPaymentError] = useState("");
 
   const GIFT_WRAP_PRICE = 99;
 
@@ -38,7 +56,19 @@ function Checkout({ cart, setCart }) {
     }
   };
 
+  const finishOrder = () => {
+    const orderId = `RFO-${Date.now()}`;
+    setOrderPlaced(true);
+    setTimeout(() => {
+      setCart([]);
+      navigate("/");
+      alert(`Order placed! Order ID: ${orderId}\n\nYou'll receive confirmation on ${customer.phone}`);
+    }, 2000);
+  };
+
   const placeOrder = async () => {
+    setPaymentError("");
+
     if (!customer.name.trim() || !customer.phone.trim()) {
       alert("Please enter Name & Phone Number");
       return;
@@ -47,20 +77,92 @@ function Checkout({ cart, setCart }) {
       alert("Enter valid phone number");
       return;
     }
+    // Total is always in INR (base currency) — this is what actually gets charged
+    if (total <= 0) {
+      alert("Order total must be greater than zero");
+      return;
+    }
 
     setLoading(true);
-    await new Promise(r => setTimeout(r, 1500));
-    setLoading(false);
 
-    // Simulate order placement
-    const orderId = `RFO-${Date.now()}`;
-    setOrderPlaced(true);
+    const scriptLoaded = await loadRazorpayScript();
+    if (!scriptLoaded) {
+      setLoading(false);
+      setPaymentError("Unable to load payment gateway. Please check your internet connection and try again.");
+      return;
+    }
 
-    setTimeout(() => {
-      setCart([]);
-      navigate("/");
-      alert(`Order placed! Order ID: ${orderId}\n\nYou'll receive confirmation on ${customer.phone}`);
-    }, 2000);
+    try {
+      // 1️⃣ Create order on the backend (amount in INR rupees, backend converts to paise)
+      const orderRes = await fetch(`${API_BASE}/api/create-order`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount: total }),
+      });
+      const orderData = await orderRes.json();
+
+      if (!orderData.success) {
+        setLoading(false);
+        setPaymentError(orderData.error || "Could not initiate payment. Please try again.");
+        return;
+      }
+
+      // 2️⃣ Open Razorpay Checkout
+      const options = {
+        key: orderData.key_id,
+        amount: orderData.amount,
+        currency: orderData.currency || "INR",
+        name: "Ray Fine Ornates",
+        description: "Order Payment",
+        order_id: orderData.id,
+        prefill: {
+          name: customer.name,
+          email: customer.email,
+          contact: customer.phone,
+        },
+        theme: { color: "#B07A5A" },
+        handler: async (response) => {
+          // 3️⃣ Verify payment on the backend
+          try {
+            const verifyRes = await fetch(`${API_BASE}/api/verify-payment`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              }),
+            });
+            const verifyData = await verifyRes.json();
+            setLoading(false);
+
+            if (verifyData.success) {
+              finishOrder();
+            } else {
+              setPaymentError(verifyData.error || "Payment verification failed. If money was deducted, please contact support.");
+            }
+          } catch (err) {
+            setLoading(false);
+            setPaymentError("Payment verification failed. If money was deducted, please contact support on WhatsApp.");
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            setLoading(false);
+          },
+        },
+      };
+
+      const rzp = new window.Razorpay(options);
+      rzp.on("payment.failed", () => {
+        setLoading(false);
+        setPaymentError("Payment failed. Please try again or use a different payment method.");
+      });
+      rzp.open();
+    } catch (err) {
+      setLoading(false);
+      setPaymentError("Something went wrong while starting payment. Please try again.");
+    }
   };
 
   if (cart.length === 0 && !orderPlaced) {
@@ -254,13 +356,19 @@ function Checkout({ cart, setCart }) {
               <span style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "32px", fontWeight: 600, color: "var(--primary)" }}>{formatPrice(total)}</span>
             </div>
 
+            {paymentError && (
+              <p style={{ fontSize: "12px", color: "#c0392b", fontWeight: 600, marginBottom: "14px", textAlign: "center", lineHeight: 1.6 }}>
+                {paymentError}
+              </p>
+            )}
+
             {/* CTA */}
             <button
               onClick={placeOrder}
               disabled={loading}
               style={{ width: "100%", padding: "16px", background: loading ? "#c4a98a" : "var(--text)", color: "#fff", border: "none", borderRadius: "6px", fontSize: "13px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase", cursor: loading ? "not-allowed" : "pointer", marginBottom: "12px", transition: "background 0.3s" }}
             >
-              {loading ? "Processing..." : "Place Order →"}
+              {loading ? "Processing..." : `Pay ${formatPrice(total)} →`}
             </button>
 
             <Link
