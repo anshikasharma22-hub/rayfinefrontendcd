@@ -24,9 +24,7 @@ function useBodyLock(isLocked) {
 function LazyImage({ src, alt, style = {}, eager = false, ...props }) {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
-  const safeSrc = src
-    ? src.replace(/^http:\/\//i, 'https://').split(',')[0].trim()
-    : '';
+ const safeSrc = sanitizeImageUrl(src) || '';
   const fallback = 'https://placehold.co/400x400/EDE5D8/8A7968?text=✦';
   return (
     <img
@@ -134,6 +132,12 @@ function formatPrice(inr, currency) {
   const val = inr * currency.rate;
   return `${currency.symbol}${currency.code === "INR" ? Math.round(val).toLocaleString() : val.toFixed(2)}`;
 }
+function sanitizeImageUrl(url) {
+  if (!url) return url;
+  if (url.startsWith("data:")) return url; // base64 image — don't split/trim
+  return url.replace(/^http:\/\//i, "https://").split(",")[0].trim();
+}
+
 function normalizeProduct(p) {
   const stockVal = p.stock || 0;
   return {
@@ -145,7 +149,7 @@ function normalizeProduct(p) {
     isBestseller: !!p.is_bestseller,
     isTrending: !!p.is_trending,
     isNew: !!p.is_new,
-    image: p.image?.replace(/^http:\/\//i, "https://")?.split(",")[0]?.trim(),
+    image: sanitizeImageUrl(p.image),
   };
 }
 // ─────────────────────────────────────────────
