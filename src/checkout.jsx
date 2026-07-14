@@ -204,7 +204,7 @@ function Checkout({ cart, setCart }) {
         <p>Complete your order</p>
       </div>
 
-      <div style={{ maxWidth: "1200px", margin: "0 auto", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "40px", padding: "60px 40px 100px", alignItems: "start" }}>
+      <div className="checkout-grid">
         {/* LEFT: FORM */}
         <div>
           <h2 style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "28px", color: "var(--primary)", marginBottom: "28px" }}>Delivery Information</h2>
@@ -304,7 +304,7 @@ function Checkout({ cart, setCart }) {
         </div>
 
         {/* RIGHT: ORDER SUMMARY */}
-        <div style={{ position: "sticky", top: "100px" }}>
+        <div className="checkout-summary" style={{ position: "sticky", top: "100px" }}>
           <div style={{ background: "#fff", border: "1.5px solid var(--border-light)", borderRadius: "14px", padding: "32px", boxShadow: "0 4px 20px rgba(44,36,24,0.08)" }}>
             <h3 style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "24px", color: "var(--primary)", marginBottom: "24px" }}>Order Summary</h3>
 
@@ -391,6 +391,26 @@ function Checkout({ cart, setCart }) {
         @keyframes bounce {
           0%, 100% { transform: scale(1); }
           50% { transform: scale(1.1); }
+        }
+        .checkout-grid {
+          max-width: 1200px;
+          margin: 0 auto;
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 40px;
+          padding: 60px 40px 100px;
+          align-items: start;
+        }
+        @media (max-width: 860px) {
+          .checkout-grid {
+            grid-template-columns: 1fr;
+            padding: 24px 16px 60px;
+            gap: 28px;
+          }
+          .checkout-summary {
+            position: static !important;
+            top: auto !important;
+          }
         }
       `}</style>
     </div>
