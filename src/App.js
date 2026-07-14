@@ -1476,6 +1476,103 @@ function CategorySection() {
   );
 }
 // ─────────────────────────────────────────────
+// WRITE REVIEW MODAL
+// ─────────────────────────────────────────────
+function WriteReviewModal({ onClose, onSubmitted }) {
+  const [form, setForm] = useState({ name: "", product: "", rating: 5, text: "" });
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async () => {
+    if (!form.name.trim() || !form.text.trim()) {
+      setError("Please fill in your name and review.");
+      return;
+    }
+    setSending(true);
+    setError("");
+    try {
+      const res = await fetch("https://rayfinesite-3.onrender.com/api/reviews", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      const data = await res.json();
+      if (data.success) {
+        onSubmitted();
+      } else {
+        setError(data.error || "Something went wrong. Please try again.");
+      }
+    } catch (err) {
+      setError("Network error. Please try again.");
+    }
+    setSending(false);
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      style={{ position: "fixed", inset: 0, background: "rgba(44,36,24,0.5)", zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center", padding: "16px", backdropFilter: "blur(4px)" }}
+    >
+      <div
+        onClick={e => e.stopPropagation()}
+        style={{ background: "#fff", width: "min(480px, 100%)", borderRadius: "12px", padding: "28px", boxShadow: "0 20px 60px rgba(44,36,24,0.2)" }}
+      >
+        <h3 style={{ fontFamily: "Playfair Display, serif", fontSize: "22px", fontWeight: 400, color: "var(--text)", marginBottom: "6px" }}>Write a Review</h3>
+        <p style={{ fontSize: "12px", color: "var(--text-muted)", marginBottom: "20px" }}>Your review will appear after approval.</p>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          <input
+            placeholder="Your Name *"
+            value={form.name}
+            onChange={e => setForm({ ...form, name: e.target.value })}
+            style={{ padding: "12px 14px", border: "1.5px solid var(--border)", borderRadius: "6px", fontSize: "14px", outline: "none", fontFamily: "inherit" }}
+          />
+          <input
+            placeholder="Product (optional, e.g. Kundan Jhumka Set)"
+            value={form.product}
+            onChange={e => setForm({ ...form, product: e.target.value })}
+            style={{ padding: "12px 14px", border: "1.5px solid var(--border)", borderRadius: "6px", fontSize: "14px", outline: "none", fontFamily: "inherit" }}
+          />
+          <div>
+            <label style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "1px", textTransform: "uppercase", color: "var(--text-muted)", display: "block", marginBottom: "6px" }}>Rating</label>
+            <div style={{ display: "flex", gap: "6px" }}>
+              {[1, 2, 3, 4, 5].map(n => (
+                <button
+                  key={n}
+                  onClick={() => setForm({ ...form, rating: n })}
+                  style={{ background: "none", border: "none", cursor: "pointer", fontSize: "26px", color: n <= form.rating ? "#E8B84B" : "#e0d8d0", padding: 0, lineHeight: 1 }}
+                >★</button>
+              ))}
+            </div>
+          </div>
+          <textarea
+            placeholder="Share your experience... *"
+            rows={4}
+            value={form.text}
+            onChange={e => setForm({ ...form, text: e.target.value })}
+            style={{ padding: "12px 14px", border: "1.5px solid var(--border)", borderRadius: "6px", fontSize: "14px", outline: "none", fontFamily: "inherit", resize: "vertical" }}
+          />
+        </div>
+
+        {error && <p style={{ color: "#c0392b", fontSize: "12px", marginTop: "10px", fontWeight: 600 }}>{error}</p>}
+
+        <div style={{ display: "flex", gap: "10px", marginTop: "20px" }}>
+          <button
+            onClick={onClose}
+            style={{ flex: 1, padding: "12px", border: "1.5px solid var(--border)", background: "none", borderRadius: "6px", cursor: "pointer", fontSize: "12px", fontWeight: 600, color: "var(--text-muted)" }}
+          >Cancel</button>
+          <button
+            onClick={submit}
+            disabled={sending}
+            className="am-btn-pri"
+            style={{ flex: 1, padding: "12px", border: "none", background: "var(--primary)", color: "#fff", borderRadius: "6px", cursor: sending ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: 700, letterSpacing: "1px" }}
+          >{sending ? "Sending..." : "Submit Review"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+// ─────────────────────────────────────────────
 // REVIEWS SECTION — NEW, enhanced carousel
 // ─────────────────────────────────────────────
 // Replace the entire ReviewsSection() function in App.js with this:
@@ -2295,8 +2392,9 @@ function Footer() {
     { name: "Etsy", url: "https://www.etsy.com/in-en/shop/Rayfineornates" },
     { name: "eBay", url: "https://www.ebay.com/str/rayjewelrystore?_trksid=p4429486.m3561.l161211" },
     { name: "Alibaba", url: "https://in1106006028sfve.m.trustpass.alibaba.com/?wx_navbar_transparent=true&wx_screen_direc=portrait&productId=10000043022219&from=detail_company_card" },
+    { name: "Amazon", url: "https://www.amazon.com/dp/B0H3KYLX1C" },
   ].map(p => (
-    <a
+    
       key={p.name}
       href={p.url}
       target="_blank"
@@ -2313,19 +2411,7 @@ function Footer() {
       {p.name}
     </a>
   ))}
-  <span
-    title="Coming soon"
-    style={{
-      fontSize: "10px", padding: "4px 12px", borderRadius: "2px",
-      border: "1px dashed var(--border-light)", color: "var(--text-light)",
-      fontFamily: "DM Sans, sans-serif", letterSpacing: "1px", opacity: 0.6,
-      cursor: "default",
-    }}
-  >
-    Amazon (soon)
-  </span>
 </div>
-        </div>
         <div>
           <h4>Quick Links</h4>
           <Link to="/">Home</Link>
