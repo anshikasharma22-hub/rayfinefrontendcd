@@ -2189,15 +2189,42 @@ function Footer() {
             <a href="https://www.facebook.com/rayfineornatesjewellery" target="_blank" rel="noreferrer">Facebook</a>
             <a href="https://in.pinterest.com/rayfineornates/" target="_blank" rel="noreferrer">Pinterest</a>
           </div>
-          <div style={{ marginTop: "14px", display: "flex", flexWrap: "wrap", gap: "8px" }}>
-            {["Etsy", "eBay", "Alibaba", "Amazon"].map(p => (
-              <span key={p} style={{
-                fontSize: "10px", padding: "4px 12px", borderRadius: "2px",
-                border: "1px solid var(--border-light)", color: "var(--text-light)",
-                fontFamily: "DM Sans, sans-serif", letterSpacing: "1px",
-              }}>{p}</span>
-            ))}
-          </div>
+        {/* Replace the old marketplace <span> block in Footer() with this */}
+<div style={{ marginTop: "14px", display: "flex", flexWrap: "wrap", gap: "8px" }}>
+  {[
+    { name: "Etsy", url: "https://www.etsy.com/in-en/shop/Rayfineornates" },
+    { name: "eBay", url: "https://www.ebay.com/str/rayjewelrystore?_trksid=p4429486.m3561.l161211" },
+    { name: "Alibaba", url: "https://in1106006028sfve.m.trustpass.alibaba.com/?wx_navbar_transparent=true&wx_screen_direc=portrait&productId=10000043022219&from=detail_company_card" },
+  ].map(p => (
+    <a
+      key={p.name}
+      href={p.url}
+      target="_blank"
+      rel="noreferrer"
+      style={{
+        fontSize: "10px", padding: "4px 12px", borderRadius: "2px",
+        border: "1px solid var(--border-light)", color: "var(--text-light)",
+        fontFamily: "DM Sans, sans-serif", letterSpacing: "1px",
+        textDecoration: "none", transition: "all 0.2s ease",
+      }}
+      onMouseEnter={e => { e.currentTarget.style.borderColor = "var(--primary)"; e.currentTarget.style.color = "var(--primary)"; }}
+      onMouseLeave={e => { e.currentTarget.style.borderColor = "var(--border-light)"; e.currentTarget.style.color = "var(--text-light)"; }}
+    >
+      {p.name}
+    </a>
+  ))}
+  <span
+    title="Coming soon"
+    style={{
+      fontSize: "10px", padding: "4px 12px", borderRadius: "2px",
+      border: "1px dashed var(--border-light)", color: "var(--text-light)",
+      fontFamily: "DM Sans, sans-serif", letterSpacing: "1px", opacity: 0.6,
+      cursor: "default",
+    }}
+  >
+    Amazon (soon)
+  </span>
+</div>
         </div>
         <div>
           <h4>Quick Links</h4>
