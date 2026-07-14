@@ -2246,7 +2246,7 @@ function Footer() {
           <h4>Contact Us</h4>
           <div className="footer-contact-item"><span className="footer-contact-icon">✉</span><span style={{ fontSize: "13px", color: "var(--text-muted)" }}>info@rayfineornates.com</span></div>
          <div className="footer-contact-item"><span className="footer-contact-icon">📍</span><span style={{ fontSize: "13px", color: "var(--text-muted)" }}>223, 1st Floor, Haldiyon Ka Rasta, Johari Bazar, Jaipur 302003</span></div>
-<div style={{ marginTop: "8px", color: "var(--text-muted)", fontSize: "12px" }}>Mon–Sat · 10:00 AM – 7:00 PM
+<div style={{ marginTop: "8px", color: "var(--text-muted)", fontSize: "12px" }}>Mon–Sat · 10:00 AM – 7:00 PM</div>
            </div>
         </div>
      
