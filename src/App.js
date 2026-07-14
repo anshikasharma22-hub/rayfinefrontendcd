@@ -2086,7 +2086,7 @@ function Contact() {
         <div className="contact-info">
           <h2>Contact Information</h2>
           <div className="contact-item">📧 <a href="mailto:info@rayfineornates.com">info@rayfineornates.com</a></div>
-          <div className="contact-item">📍 Johari Bazar, Jaipur 302003<br />(10:30 AM – 8:30 PM)</div>
+          <div className="contact-item">📍 223, 1st Floor, Haldiyon Ka Rasta, Johari Bazar, Jaipur 302003<br />(Mon–Sat, 10:00 AM – 7:00 PM)</div>
           <div className="contact-item" style={{ marginTop: "12px" }}>
             <Link to="/track" style={{ color: "var(--primary)", fontWeight: 700, textDecoration: "none", fontSize: "14px" }}>📦 Track Your Order →</Link>
           </div>
