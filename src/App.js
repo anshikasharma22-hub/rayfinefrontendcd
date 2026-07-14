@@ -2043,8 +2043,39 @@ function About() {
 // ─────────────────────────────────────────────
 // CONTACT
 // ─────────────────────────────────────────────
+// Replace the existing Contact() function in App.js with this:
+
 function Contact() {
   const [form, setForm] = useState({ name: "", email: "", message: "" });
+  const [sending, setSending] = useState(false);
+  const [status, setStatus] = useState(null); // "success" | "error" | null
+
+  const handleSend = async () => {
+    if (!form.name.trim() || !form.email.trim() || !form.message.trim()) {
+      setStatus({ type: "error", text: "Please fill in all fields." });
+      return;
+    }
+    setSending(true);
+    setStatus(null);
+    try {
+      const res = await fetch("https://rayfinesite-3.onrender.com/api/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setStatus({ type: "success", text: "Message sent! We'll get back to you soon." });
+        setForm({ name: "", email: "", message: "" });
+      } else {
+        setStatus({ type: "error", text: data.error || "Something went wrong. Please try again." });
+      }
+    } catch (err) {
+      setStatus({ type: "error", text: "Network error. Please try again or WhatsApp us directly." });
+    }
+    setSending(false);
+  };
+
   return (
     <div className="page-content">
       <div className="shop-hero">
@@ -2069,13 +2100,19 @@ function Contact() {
           <input placeholder="Your Name"    value={form.name}    onChange={e => setForm({ ...form, name: e.target.value })} />
           <input placeholder="Your Email"   value={form.email}   onChange={e => setForm({ ...form, email: e.target.value })} />
           <textarea placeholder="Your Message" rows={5} value={form.message} onChange={e => setForm({ ...form, message: e.target.value })} />
-          <button className="btn-primary" onClick={() => alert("Message sent! We'll get back to you soon.")}>Send Message</button>
+          {status && (
+            <p style={{ color: status.type === "success" ? "#27ae60" : "#c0392b", fontSize: "13px", fontWeight: 600, margin: "-4px 0 4px" }}>
+              {status.text}
+            </p>
+          )}
+          <button className="btn-primary" onClick={handleSend} disabled={sending}>
+            {sending ? "Sending..." : "Send Message"}
+          </button>
         </div>
       </div>
     </div>
   );
 }
-
 // ─────────────────────────────────────────────
 // TERMS
 // ─────────────────────────────────────────────
