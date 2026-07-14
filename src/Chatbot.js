@@ -1,27 +1,22 @@
-    import { useState, useRef, useEffect } from "react";
-
-    export default function Chatbot({ onClose }) {
+   import { useState, useRef, useEffect } from "react";
+export default function Chatbot({ onClose }) {
     const [messages, setMessages] = useState([
         { role: "bot", text: "Hi 👋 I'm RayFine AI Assistant. Ask me about delivery or refunds." }
     ]);
     const [input, setInput] = useState("");
     const [loading, setLoading] = useState(false);
     const bottomRef = useRef(null);
-
     useEffect(() => {
         bottomRef.current?.scrollIntoView({ behavior: "smooth" });
     }, [messages]);
-
     const sendMessage = async (msg) => {
         const text = msg || input;
         if (!text.trim()) return;
-
         setMessages(prev => [...prev, { role: "user", text }]);
         setInput("");
         setLoading(true);
-
         try {
-        const res = await fetch("https://rayfinesite-3.onrender.com", {
+        const res = await fetch("https://rayfinesite-3.onrender.com/api/chat", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ message: text })
@@ -31,10 +26,8 @@
         } catch (err) {
         setMessages(prev => [...prev, { role: "bot", text: "Server error ❌ Try again later" }]);
         }
-
         setLoading(false);
     };
-
     return (
         <div className="chatbot-container">
         <div className="chat-header">
@@ -43,7 +36,6 @@
             <button onClick={onClose} style={{ float: "right", background: "transparent", border: "none", color: "white", fontSize: "18px", cursor: "pointer" }}>✖</button>
             )}
         </div>
-
         {/* Quick Reply Buttons */}
         <div style={{ display: "flex", gap: "6px", padding: "8px 12px", flexWrap: "wrap", borderBottom: "1px solid #eee" }}>
             {["Delivery time?", "Refund policy?", "Track my order"].map(q => (
@@ -53,7 +45,6 @@
             </button>
             ))}
         </div>
-
         <div className="chat-body">
             {messages.map((msg, i) => (
             <div key={i} className={`msg ${msg.role}`}>{msg.text}</div>
@@ -61,7 +52,6 @@
             {loading && <div className="msg bot typing">Typing...</div>}
             <div ref={bottomRef} />
         </div>
-
         <div className="chat-input">
             <input
             value={input}
