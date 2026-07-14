@@ -1734,6 +1734,7 @@ function Home({ cart, setCart, wishlist, setWishlist }) {
 // ─────────────────────────────────────────────
 function Shop({ cart, setCart, wishlist, setWishlist }) {
   const [searchParams] = useSearchParams();
+  const { currency } = useCurrency();
   const [category, setCategory] = useState("All");
   const [search, setSearch] = useState("");
   const [occasion, setOccasion] = useState("All");
@@ -1860,11 +1861,11 @@ function Shop({ cart, setCart, wishlist, setWishlist }) {
         </button>
       </div>
 
-      {showFilters && (
-        <div style={{ padding: "20px 40px", background: "var(--cream)", borderBottom: "1px solid var(--border-light)" }}>
-          <p style={{ fontSize: "12px", fontWeight: 700, letterSpacing: "1.5px", textTransform: "uppercase", color: "var(--text-muted)", marginBottom: 12 }}>
-            Price Range: ₹{priceRange[0].toLocaleString()} – ₹{priceRange[1].toLocaleString()}
-          </p>
+    {showFilters && (
+  <div style={{ padding: "20px 40px", background: "var(--cream)", borderBottom: "1px solid var(--border-light)" }}>
+    <p style={{ fontSize: "12px", fontWeight: 700, letterSpacing: "1.5px", textTransform: "uppercase", color: "var(--text-muted)", marginBottom: 12 }}>
+      Price Range: {formatPrice(priceRange[0], currency)} – {formatPrice(priceRange[1], currency)}
+    </p>
           <div style={{ display: "flex", gap: 16, alignItems: "center", maxWidth: 400 }}>
             <input
               type="range" min={0} max={50000} step={500} value={priceRange[1]}
@@ -1882,7 +1883,7 @@ function Shop({ cart, setCart, wishlist, setWishlist }) {
       {/* Category tabs — only show when no occasion filter active */}
       {occasion === "All" && (
         <div className="category-tabs">
-          {["All", "Earring", "Necklace", "Bracelet", "Ring", "Anklet", "Sale 🔥"].map(cat => (
+         {["All", "Earring", "Necklace", "Pendants", "Bracelet", "Bangles", "Ring", "Anklet", "Gemstone Charm", "Sale"].map(cat => (
             <button
               key={cat}
               className={`cat-tab ${(cat === "Sale 🔥" ? category === "sale" : category === cat) ? "active" : ""}`}
@@ -2238,9 +2239,18 @@ function Footer() {
         </div>
         <div>
           <h4>Categories</h4>
-          {["Earrings", "Necklaces", "Bracelets", "Rings", "Anklets", "Gemstone Charms", "Bangles", "Pendants"].map(c => (
-            <Link to={`/shop?cat=${c.replace(/s$/, "")}`} key={c}>{c}</Link>
-          ))}
+         {[
+  { label: "Earrings", cat: "Earring" },
+  { label: "Necklaces", cat: "Necklace" },
+  { label: "Bracelets", cat: "Bracelet" },
+  { label: "Rings", cat: "Ring" },
+  { label: "Anklets", cat: "Anklet" },
+  { label: "Gemstone Charms", cat: "Gemstone Charm" },
+  { label: "Bangles", cat: "Bangles" },
+  { label: "Pendants", cat: "Pendants" },
+].map(c => (
+  <Link to={`/shop?cat=${c.cat}`} key={c.label}>{c.label}</Link>
+))}
         </div>
         <div>
           <h4>Contact Us</h4>
@@ -2491,7 +2501,9 @@ function AppInner() {
             <Route path="/terms"     element={<Terms />} />
             <Route path="/login"     element={<Login />} />
             <Route path="/rfo-panel" element={<RFOPanel />} />
-           <Route path="/checkout" element={<Checkout cart={cart} setCart={setCart} />} />
+            <Route path="/checkout" element={<Checkout cart={cart} setCart={setCart} />} />
+<Route path="*" element={<NotFound />} />
+</Routes>
           </Routes>
 
           {!isAdminPage && <Footer />}
