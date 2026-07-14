@@ -88,7 +88,11 @@ async function supabaseQuery(path, method = "GET", body = null) {
   if (!text) return null;
   try { return JSON.parse(text); } catch { return null; }
 }
-
+function sanitizeImageUrl(url) {
+  if (!url) return url;
+  if (url.startsWith("data:")) return url;
+  return url.replace(/^http:\/\//i, "https://").split(",")[0].trim();
+}
 function formatINR(n) {
   return "₹" + Number(n || 0).toLocaleString("en-IN");
 }
@@ -808,18 +812,18 @@ export default function RFOAdmin() {
       .then(data => {
         const list = Array.isArray(data) ? data : [];
         setProducts(list.map(r => {
-          const p = fromDbRow(r);
-          return { ...p, image: p.image?.replace(/^http:\/\//i, "https://")?.split(",")[0]?.trim() };
-        }));
+  const p = fromDbRow(r);
+  return { ...p, image: sanitizeImageUrl(p.image) };
+}));
         setLoading(false);
       })
       .catch(() => {
         fetch(`${API}/products`).then(r => r.json()).then(data => {
           const list = Array.isArray(data?.data) ? data.data : [];
           setProducts(list.map(r => {
-            const p = fromDbRow(r);
-            return { ...p, id: p._id || p.id, image: p.image?.replace(/^http:\/\//i, "https://")?.split(",")[0]?.trim() };
-          }));
+  const p = fromDbRow(r);
+  return { ...p, id: p._id || p.id, image: sanitizeImageUrl(p.image) };
+}));
           setLoading(false);
         }).catch(() => { setLoading(false); showToast("Could not load products", "error"); });
       });
