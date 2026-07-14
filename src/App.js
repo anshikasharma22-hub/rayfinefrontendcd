@@ -2411,6 +2411,7 @@ function Footer() {
               </a>
             ))}
 </div>
+ </div>
 
         <div>
           <h4>Quick Links</h4>
