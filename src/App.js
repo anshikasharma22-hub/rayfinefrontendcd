@@ -1478,11 +1478,34 @@ function CategorySection() {
 // ─────────────────────────────────────────────
 // REVIEWS SECTION — NEW, enhanced carousel
 // ─────────────────────────────────────────────
+// Replace the entire ReviewsSection() function in App.js with this:
+
 function ReviewsSection() {
   const [activeIdx, setActiveIdx] = useState(0);
   const [isAnimating, setIsAnimating] = useState(false);
+  const [showWriteModal, setShowWriteModal] = useState(false);
+  const [realReviews, setRealReviews] = useState([]);
+  const { showToast } = useToast();
   const VISIBLE = 3; // cards visible at once on desktop
-  const total = TESTIMONIALS.length;
+
+  useEffect(() => {
+    fetch("https://rayfinesite-3.onrender.com/api/reviews")
+      .then(res => res.json())
+      .then(data => {
+        const list = Array.isArray(data?.data) ? data.data : [];
+        setRealReviews(list.map(r => ({
+          name: r.name,
+          text: r.text,
+          product: r.product || "Ray Fine Ornates",
+          rating: r.rating || 5,
+        })));
+      })
+      .catch(() => {});
+  }, []);
+
+  // Real approved reviews first, then fallback hardcoded testimonials
+  const allReviews = [...realReviews, ...TESTIMONIALS];
+  const total = allReviews.length;
 
   const goTo = (idx) => {
     if (isAnimating) return;
@@ -1506,7 +1529,7 @@ function ReviewsSection() {
       {/* Stats row */}
       <div style={{
         display: "flex", justifyContent: "center", gap: "60px",
-        marginBottom: "52px", flexWrap: "wrap", padding: "0 40px",
+        marginBottom: "32px", flexWrap: "wrap", padding: "0 40px",
       }}>
         {[
           { value: "10,000+", label: "Happy Customers" },
@@ -1518,6 +1541,20 @@ function ReviewsSection() {
             <div style={{ fontSize: "11px", letterSpacing: "2px", textTransform: "uppercase", color: "var(--text-muted)", marginTop: 6, fontWeight: 600 }}>{stat.label}</div>
           </div>
         ))}
+      </div>
+
+      {/* Write a review CTA */}
+      <div style={{ textAlign: "center", marginBottom: "48px" }}>
+        <button
+          onClick={() => setShowWriteModal(true)}
+          style={{
+            padding: "10px 24px", borderRadius: "20px", border: "1.5px solid var(--primary)",
+            background: "transparent", color: "var(--primary)", fontSize: "12px", fontWeight: 700,
+            letterSpacing: "1px", cursor: "pointer", fontFamily: "inherit",
+          }}
+        >
+          ✎ Write a Review
+        </button>
       </div>
 
       {/* Carousel */}
@@ -1532,10 +1569,10 @@ function ReviewsSection() {
           className="reviews-grid-responsive"
         >
           {Array.from({ length: VISIBLE }).map((_, offset) => {
-            const review = TESTIMONIALS[(activeIdx + offset) % total];
+            const review = allReviews[(activeIdx + offset) % total];
             return (
               <div
-                key={review.name + offset}
+                key={(review.name || "") + offset}
                 style={{
                   background: "#fff",
                   borderRadius: "16px",
@@ -1563,7 +1600,6 @@ function ReviewsSection() {
                     ★ Featured
                   </div>
                 )}
-                {/* Large quote mark */}
                 <div style={{
                   fontSize: "64px", lineHeight: "40px", color: "var(--primary)",
                   opacity: 0.12, fontFamily: "Georgia, serif", marginBottom: 12,
@@ -1588,7 +1624,7 @@ function ReviewsSection() {
                     color: "#fff", fontWeight: 700, fontSize: "16px",
                     fontFamily: "Cormorant Garamond, serif", flexShrink: 0,
                   }}>
-                    {review.name[4].toUpperCase()}
+                    {(review.name || "?")[0].toUpperCase()}
                   </div>
                   <div>
                     <p style={{ fontWeight: 700, color: "var(--text)", fontSize: "13px", marginBottom: 2 }}>{review.name}</p>
@@ -1631,7 +1667,7 @@ function ReviewsSection() {
 
       {/* Dots */}
       <div style={{ display: "flex", justifyContent: "center", gap: 8, marginTop: 32 }}>
-        {TESTIMONIALS.map((_, i) => (
+        {allReviews.map((_, i) => (
           <button
             key={i}
             onClick={() => goTo(i)}
@@ -1652,6 +1688,16 @@ function ReviewsSection() {
         </p>
         <Link to="/shop" className="btn-primary">Shop Our Collection</Link>
       </div>
+
+      {showWriteModal && (
+        <WriteReviewModal
+          onClose={() => setShowWriteModal(false)}
+          onSubmitted={() => {
+            setShowWriteModal(false);
+            showToast("Thank you! Your review is pending approval.", "success");
+          }}
+        />
+      )}
 
       {/* Responsive style override */}
       <style>{`
@@ -1675,7 +1721,6 @@ function ReviewsSection() {
     </section>
   );
 }
-
 // ─────────────────────────────────────────────
 // TRENDING SECTION — full grid from API
 // ─────────────────────────────────────────────
