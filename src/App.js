@@ -1484,30 +1484,29 @@ function WriteReviewModal({ onClose, onSubmitted }) {
   const [error, setError] = useState("");
 
   const submit = async () => {
-    if (!form.name.trim() || !form.text.trim()) {
-      setError("Please fill in your name and review.");
-      return;
+  if (!form.name.trim() || !form.text.trim()) {
+    setError("Please fill in your name and review.");
+    return;
+  }
+  setSending(true);
+  setError("");
+  try {
+    const res = await fetch("https://rayfinesite-3.onrender.com/api/reviews", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(form),
+    });
+    const data = await res.json();
+    if (data.success) {
+      onSubmitted(form); // ← form data wapas bhejo taaki turant dikhaya ja sake
+    } else {
+      setError(data.error || "Something went wrong. Please try again.");
     }
-    setSending(true);
-    setError("");
-    try {
-      const res = await fetch("https://rayfinesite-3.onrender.com/api/reviews", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
-      });
-      const data = await res.json();
-      if (data.success) {
-        onSubmitted();
-      } else {
-        setError(data.error || "Something went wrong. Please try again.");
-      }
-    } catch (err) {
-      setError("Network error. Please try again.");
-    }
-    setSending(false);
-  };
-
+  } catch (err) {
+    setError("Network error. Please try again.");
+  }
+  setSending(false);
+};
   return (
     <div
       onClick={onClose}
@@ -1585,7 +1584,7 @@ function ReviewsSection() {
   const { showToast } = useToast();
   const VISIBLE = 3; // cards visible at once on desktop
 
-  useEffect(() => {
+   useEffect(() => {
     fetch("https://rayfinesite-3.onrender.com/api/reviews")
       .then(res => res.json())
       .then(data => {
@@ -1599,6 +1598,9 @@ function ReviewsSection() {
       })
       .catch(() => {});
   }, []);
+
+  const allReviews = [...realReviews, ...TESTIMONIALS];
+  const total = allReviews.length;
 
   // Real approved reviews first, then fallback hardcoded testimonials
   const allReviews = [...realReviews, ...TESTIMONIALS];
@@ -1786,15 +1788,24 @@ function ReviewsSection() {
         <Link to="/shop" className="btn-primary">Shop Our Collection</Link>
       </div>
 
-      {showWriteModal && (
+    {showWriteModal && (
         <WriteReviewModal
           onClose={() => setShowWriteModal(false)}
-          onSubmitted={() => {
+          onSubmitted={(formData) => {
+            // Customer ka original review turant list ke top pe daal do
+            setRealReviews(prev => [{
+              name: formData.name,
+              text: formData.text,
+              product: formData.product || "Ray Fine Ornates",
+              rating: formData.rating,
+            }, ...prev]);
+            setActiveIdx(0); 
             setShowWriteModal(false);
-            showToast("Thank you! Your review is pending approval.", "success");
+            showToast("Thank you! Your review is now live.", "success");
           }}
         />
       )}
+
 
       {/* Responsive style override */}
       <style>{`
