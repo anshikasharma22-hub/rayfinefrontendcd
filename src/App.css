@@ -376,9 +376,9 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
   justify-content: center;
   padding: 0 36px;
   height: 44px;
-  background: transparent;
+  background: rgba(44, 36, 24, 0.35);
   color: #fff;
-  border: 2px solid rgba(255,255,255,0.75);
+  border: 2px solid rgba(255,255,255,0.85);
   border-radius: 2px;
   font-family: 'DM Sans', sans-serif;
   font-size: 10px;
@@ -388,6 +388,7 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
   cursor: pointer;
   transition: all 0.3s ease;
   position: relative;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.4);
 }
 .btn-outline:hover {
   background: rgba(255,255,255,0.18);
