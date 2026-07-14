@@ -2386,33 +2386,33 @@ function Footer() {
             <a href="https://www.facebook.com/rayfineornatesjewellery" target="_blank" rel="noreferrer">Facebook</a>
             <a href="https://in.pinterest.com/rayfineornates/" target="_blank" rel="noreferrer">Pinterest</a>
           </div>
-        {/* Replace the old marketplace <span> block in Footer() with this */}
-<div style={{ marginTop: "14px", display: "flex", flexWrap: "wrap", gap: "8px" }}>
-  {[
-    { name: "Etsy", url: "https://www.etsy.com/in-en/shop/Rayfineornates" },
-    { name: "eBay", url: "https://www.ebay.com/str/rayjewelrystore?_trksid=p4429486.m3561.l161211" },
-    { name: "Alibaba", url: "https://in1106006028sfve.m.trustpass.alibaba.com/?wx_navbar_transparent=true&wx_screen_direc=portrait&productId=10000043022219&from=detail_company_card" },
-    { name: "Amazon", url: "https://www.amazon.com/dp/B0H3KYLX1C" },
-  ].map(p => (
+          <div style={{ marginTop: "14px", display: "flex", flexWrap: "wrap", gap: "8px" }}>
+            {[
+              { name: "Etsy", url: "https://www.etsy.com/in-en/shop/Rayfineornates" },
+              { name: "eBay", url: "https://www.ebay.com/str/rayjewelrystore?_trksid=p4429486.m3561.l161211" },
+              { name: "Alibaba", url: "https://in1106006028sfve.m.trustpass.alibaba.com/?wx_navbar_transparent=true&wx_screen_direc=portrait&productId=10000043022219&from=detail_company_card" },
+              { name: "Amazon", url: "https://www.amazon.com/dp/B0H3KYLX1C" },
+            ].map(p => (
+              
+                key={p.name}
+                href={p.url}
+                target="_blank"
+                rel="noreferrer"
+                style={{
+                  fontSize: "10px", padding: "4px 12px", borderRadius: "2px",
+                  border: "1px solid var(--border-light)", color: "var(--text-light)",
+                  fontFamily: "DM Sans, sans-serif", letterSpacing: "1px",
+                  textDecoration: "none", transition: "all 0.2s ease",
+                }}
+                onMouseEnter={e => { e.currentTarget.style.borderColor = "var(--primary)"; e.currentTarget.style.color = "var(--primary)"; }}
+                onMouseLeave={e => { e.currentTarget.style.borderColor = "var(--border-light)"; e.currentTarget.style.color = "var(--text-light)"; }}
+              >
+                {p.name}
+              </a>
+            ))}
+          </div>
+        </div>
 
-   <a
-    key={p.name}
-      href={p.url}
-      target="_blank"
-      rel="noreferrer"
-      style={{
-        fontSize: "10px", padding: "4px 12px", borderRadius: "2px",
-        border: "1px solid var(--border-light)", color: "var(--text-light)",
-        fontFamily: "DM Sans, sans-serif", letterSpacing: "1px",
-        textDecoration: "none", transition: "all 0.2s ease",
-      }}
-      onMouseEnter={e => { e.currentTarget.style.borderColor = "var(--primary)"; e.currentTarget.style.color = "var(--primary)"; }}
-      onMouseLeave={e => { e.currentTarget.style.borderColor = "var(--border-light)"; e.currentTarget.style.color = "var(--text-light)"; }}
-    >
-      {p.name}
-    </a>
-  ))}
-</div>
         <div>
           <h4>Quick Links</h4>
           <Link to="/">Home</Link>
@@ -2423,29 +2423,31 @@ function Footer() {
           <Link to="/track">Track Order</Link>
           <Link to="/terms">Terms &amp; Conditions</Link>
         </div>
+
         <div>
           <h4>Categories</h4>
-         {[
-  { label: "Earrings", cat: "Earring" },
-  { label: "Necklaces", cat: "Necklace" },
-  { label: "Bracelets", cat: "Bracelet" },
-  { label: "Rings", cat: "Ring" },
-  { label: "Anklets", cat: "Anklet" },
-  { label: "Gemstone Charms", cat: "Gemstone Charm" },
-  { label: "Bangles", cat: "Bangles" },
-  { label: "Pendants", cat: "Pendants" },
-].map(c => (
-  <Link to={`/shop?cat=${c.cat}`} key={c.label}>{c.label}</Link>
-))}
+          {[
+            { label: "Earrings", cat: "Earring" },
+            { label: "Necklaces", cat: "Necklace" },
+            { label: "Bracelets", cat: "Bracelet" },
+            { label: "Rings", cat: "Ring" },
+            { label: "Anklets", cat: "Anklet" },
+            { label: "Gemstone Charms", cat: "Gemstone Charm" },
+            { label: "Bangles", cat: "Bangles" },
+            { label: "Pendants", cat: "Pendants" },
+          ].map(c => (
+            <Link to={`/shop?cat=${c.cat}`} key={c.label}>{c.label}</Link>
+          ))}
         </div>
+
         <div>
           <h4>Contact Us</h4>
           <div className="footer-contact-item"><span className="footer-contact-icon">✉</span><span style={{ fontSize: "13px", color: "var(--text-muted)" }}>info@rayfineornates.com</span></div>
-         <div className="footer-contact-item"><span className="footer-contact-icon">📍</span><span style={{ fontSize: "13px", color: "var(--text-muted)" }}>223, 1st Floor, Haldiyon Ka Rasta, Johari Bazar, Jaipur 302003</span></div>
-<div style={{ marginTop: "8px", color: "var(--text-muted)", fontSize: "12px" }}>Mon–Sat · 10:00 AM – 7:00 PM</div>
-           </div>
+          <div className="footer-contact-item"><span className="footer-contact-icon">📍</span><span style={{ fontSize: "13px", color: "var(--text-muted)" }}>223, 1st Floor, Haldiyon Ka Rasta, Johari Bazar, Jaipur 302003</span></div>
+          <div style={{ marginTop: "8px", color: "var(--text-muted)", fontSize: "12px" }}>Mon–Sat · 10:00 AM – 7:00 PM</div>
         </div>
-     
+      </div>
+
       <div
         className="footer-bottom"
         onClick={e => { if (e.detail === 3) navigate("/rfo-panel"); }}
