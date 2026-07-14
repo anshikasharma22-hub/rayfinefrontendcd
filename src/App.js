@@ -2503,8 +2503,7 @@ function AppInner() {
             <Route path="/rfo-panel" element={<RFOPanel />} />
             <Route path="/checkout" element={<Checkout cart={cart} setCart={setCart} />} />
 <Route path="*" element={<NotFound />} />
-</Routes>
-          </Routes>
+ </Routes>
 
           {!isAdminPage && <Footer />}
           {!isAdminPage && chatOpen && <Chatbot onClose={() => setChatOpen(false)} />}
