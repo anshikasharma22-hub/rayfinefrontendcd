@@ -182,18 +182,18 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
 }
 .logo-script {
   font-family: "Allura", cursive;
-  font-size: 32px;
+  font-size: 38px;
   line-height: 1;
   color: #7A2743;
   animation: glow-text 3s ease-in-out infinite;
 }
 .logo-text {
   font-family: "Montserrat", sans-serif;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 2px;
+  letter-spacing: 2.5px;
   color: #7A2743;
-  margin-bottom: 6px;
+  margin-bottom: 7px;
   white-space: nowrap;
 }
 
@@ -235,7 +235,7 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
 .nav-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 14px;
   flex-shrink: 0;
 }
 .nav-actions select {
@@ -282,16 +282,28 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
   animation: pulse-glow 2.5s ease-in-out infinite;
 }
 
+@media (max-width: 1100px) {
+  .navbar {
+    padding: 0 28px;
+  }
+  .nav-links {
+    gap: 22px;
+  }
+  .nav-actions {
+    gap: 6px;
+  }
+}
+
 @media (max-width: 768px) {
   .navbar {
     padding: 0 10px;
     gap: 6px;
   }
   .logo-script {
-    font-size: 26px;
+    font-size: 28px;
   }
   .logo-text {
-    font-size: 7px;
+    font-size: 8px;
     letter-spacing: 1px;
     white-space: nowrap;
   }
@@ -303,8 +315,8 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
   }
 }
 @media (max-width: 480px) {
-  .logo-script { font-size: 22px; }
-  .logo-text { font-size: 6px; }
+  .logo-script { font-size: 24px; }
+  .logo-text { font-size: 7px; }
 }
 
 .hamburger {
