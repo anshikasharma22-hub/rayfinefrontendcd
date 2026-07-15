@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, createContext, useContext, useRef } from "react";
-import {BrowserRouter,Routes, Route, Link, useLocation, useSearchParams, useNavigate } from "react-router-dom";
+import {BrowserRouter,Routes, Route, Link, useLocation, useSearchParams, useNavigate, useParams } from "react-router-dom";
 import "./App.css";
 import Login from "./login";
 import RFOPanel from "./RFOPanel";
@@ -1499,10 +1499,9 @@ function CategorySection() {
 // ─────────────────────────────────────────────
 // WRITE REVIEW MODAL
 // ─────────────────────────────────────────────
-function WriteReviewModal({ onClose, onSubmitted }) {
-  const [form, setForm] = useState({ name: "", product: "", rating: 5, text: "" });
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState("");
+function WriteReviewModal({ onClose, onSubmitted, defaultProduct }) {
+  const [form, setForm] = useState({ name: "", product: defaultProduct || "", rating: 5, text: "" });
+  
 
   const submit = async () => {
   if (!form.name.trim() || !form.text.trim()) {
@@ -1884,6 +1883,212 @@ function TrendingSection({ cart, setCart, wishlist, setWishlist }) {
         }
       `}</style>
     </section>
+  );
+}
+// ── PRODUCT-SPECIFIC REVIEWS ──
+function ProductReviews({ product }) {
+  const [reviews, setReviews] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [showWriteModal, setShowWriteModal] = useState(false);
+  const { showToast } = useToast();
+
+  useEffect(() => {
+    fetch("https://rayfinesite-3.onrender.com/api/reviews")
+      .then(res => res.json())
+      .then(data => {
+        const list = Array.isArray(data?.data) ? data.data : [];
+        const productReviews = list.filter(r =>
+          (r.product || "").toLowerCase().trim() === (product.name || "").toLowerCase().trim()
+        );
+        setReviews(productReviews);
+        setLoading(false);
+      })
+      .catch(() => setLoading(false));
+  }, [product.name]);
+
+  const stars = (n) => "★".repeat(n) + "☆".repeat(5 - n);
+
+  return (
+    <div style={{ maxWidth: 900, margin: "0 auto", padding: "60px 24px 100px" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 28, flexWrap: "wrap", gap: 12 }}>
+        <h3 style={{ fontFamily: "Cormorant Garamond, serif", fontSize: 26, fontWeight: 500, color: "var(--text)" }}>
+          Reviews {reviews.length > 0 && `(${reviews.length})`}
+        </h3>
+        <button
+          onClick={() => setShowWriteModal(true)}
+          style={{ padding: "10px 22px", borderRadius: 20, border: "1.5px solid var(--primary)", background: "transparent", color: "var(--primary)", fontSize: 12, fontWeight: 700, letterSpacing: 1, cursor: "pointer", fontFamily: "inherit" }}
+        >
+          ✎ Write a Review
+        </button>
+      </div>
+
+      {loading ? (
+        <p style={{ color: "var(--text-muted)" }}>Loading reviews...</p>
+      ) : reviews.length === 0 ? (
+        <p style={{ color: "var(--text-muted)", fontStyle: "italic" }}>No reviews yet for this product. Be the first to write one!</p>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          {reviews.map((r, i) => (
+            <div key={i} style={{ background: "#fff", border: "1px solid var(--border-light)", borderRadius: 10, padding: "20px 22px" }}>
+              <div style={{ color: "#E8B84B", fontSize: 14, marginBottom: 8 }}>{stars(r.rating || 5)}</div>
+              <p style={{ color: "var(--text-muted)", lineHeight: 1.7, fontSize: 14, marginBottom: 10 }}>{r.text}</p>
+              <p style={{ fontWeight: 700, fontSize: 13, color: "var(--text)" }}>{r.name}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {showWriteModal && (
+        <WriteReviewModal
+          defaultProduct={product.name}
+          onClose={() => setShowWriteModal(false)}
+          onSubmitted={(formData) => {
+            setReviews(prev => [{ name: formData.name, text: formData.text, product: formData.product, rating: formData.rating }, ...prev]);
+            setShowWriteModal(false);
+            showToast("Thank you! Your review is now live.", "success");
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ── FULL PRODUCT PAGE ──
+function ProductPage({ cart, setCart, wishlist, setWishlist }) {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { products, loading } = useProducts();
+  const { currency } = useCurrency();
+  const { showToast } = useToast();
+  const [selectedVariant, setSelectedVariant] = useState("");
+  const [qty, setQty] = useState(1);
+  const [imgIdx, setImgIdx] = useState(0);
+
+  const product = products.find(p => String(p.id) === String(id));
+
+  useEffect(() => { window.scrollTo(0, 0); }, [id]);
+  useEffect(() => { if (product?.variants?.length) setSelectedVariant(product.variants[0]); }, [product]);
+
+  if (loading) {
+    return <div style={{ padding: "120px 20px", textAlign: "center", color: "var(--text-muted)", fontFamily: "Cormorant Garamond, serif", fontSize: 22, fontStyle: "italic" }}>Loading product...</div>;
+  }
+  if (!product) {
+    return (
+      <div style={{ padding: "120px 20px", textAlign: "center" }}>
+        <p style={{ color: "var(--text-muted)", fontFamily: "Cormorant Garamond, serif", fontSize: 22, fontStyle: "italic", marginBottom: 20 }}>Product not found.</p>
+        <Link to="/shop" className="btn-primary">Back to Shop</Link>
+      </div>
+    );
+  }
+
+  const productId = product.id;
+  const inWishlist = wishlist.find(w => (w.id || w._id) === productId);
+  const inCart = cart.find(c => c.id === productId && c.selectedVariant === selectedVariant);
+  const discount = product.originalPrice ? Math.round((1 - product.price / product.originalPrice) * 100) : null;
+  const images = product.images?.length ? product.images : [product.image];
+
+  const addToCart = () => {
+    if (!product.inStock) return;
+    if (inCart) {
+      setCart(cart.map(c => c.id === productId && c.selectedVariant === selectedVariant ? { ...c, quantity: c.quantity + qty } : c));
+    } else {
+      setCart([...cart, { ...product, id: productId, quantity: qty, selectedVariant }]);
+    }
+    showToast(`${product.name} added to cart!`, "success");
+  };
+
+  const toggleWishlist = () => {
+    if (inWishlist) {
+      setWishlist(wishlist.filter(w => (w.id || w._id) !== productId));
+    } else {
+      setWishlist([...wishlist, { ...product, id: productId }]);
+      showToast("Added to wishlist ♥", "success");
+    }
+  };
+
+  return (
+    <div className="page-content">
+      <div style={{ padding: "20px 40px 0", maxWidth: 1100, margin: "0 auto" }}>
+        <button onClick={() => navigate(-1)} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", fontSize: 13, fontWeight: 600, padding: 0 }}>← Back</button>
+      </div>
+
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 48, maxWidth: 1100, margin: "24px auto 0", padding: "0 40px" }}>
+        <div style={{ flex: "1 1 400px" }}>
+          <div style={{ aspectRatio: "1/1", borderRadius: 14, overflow: "hidden", background: "var(--blush)", marginBottom: 12 }}>
+            <img src={images[imgIdx] || product.image} alt={product.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={e => { e.target.src = "https://placehold.co/600x600?text=Jewellery"; }} />
+          </div>
+          {images.length > 1 && (
+            <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>
+              {images.map((img, i) => (
+                <img key={i} src={img} alt="" onClick={() => setImgIdx(i)} style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 6, cursor: "pointer", border: i === imgIdx ? "2px solid var(--primary)" : "2px solid transparent" }} onError={e => { e.target.src = "https://placehold.co/64x64?text=?"; }} />
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div style={{ flex: "1 1 380px" }}>
+          <div style={{ fontSize: 11, color: "var(--primary)", fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", marginBottom: 8 }}>{product.category}</div>
+          <h1 style={{ fontFamily: "Playfair Display, serif", fontSize: "clamp(28px,3.5vw,40px)", fontWeight: 400, fontStyle: "italic", color: "var(--text)", marginBottom: 14 }}>{product.name}</h1>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
+            <span style={{ fontSize: 26, fontWeight: 700, color: "var(--primary)" }}>{formatPrice(product.price, currency)}</span>
+            {product.originalPrice && <span style={{ textDecoration: "line-through", color: "var(--text-light)", fontSize: 16 }}>{formatPrice(product.originalPrice, currency)}</span>}
+            {discount && <span style={{ background: "var(--blush)", color: "var(--primary)", fontSize: 11, padding: "3px 10px", borderRadius: 20, fontWeight: 700 }}>Save {discount}%</span>}
+          </div>
+
+          <p style={{ color: "var(--text-muted)", lineHeight: 1.85, marginBottom: 22, fontSize: 14 }}>{product.description}</p>
+
+          {product.variants?.length > 0 && (
+            <div style={{ marginBottom: 20 }}>
+              <p style={{ fontWeight: 700, marginBottom: 8, fontSize: 10, letterSpacing: 1.5, textTransform: "uppercase", color: "var(--text-muted)" }}>Finish: <span style={{ color: "var(--primary)" }}>{selectedVariant}</span></p>
+              <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
+                {product.variants.map(v => (
+                  <button key={v} onClick={() => setSelectedVariant(v)} style={{ padding: "7px 14px", borderRadius: 3, fontSize: 12, cursor: "pointer", background: selectedVariant === v ? "var(--text)" : "#fff", color: selectedVariant === v ? "#fff" : "var(--text-muted)", border: selectedVariant === v ? "1.5px solid var(--text)" : "1.5px solid var(--border)" }}>{v}</button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div style={{ marginBottom: 22 }}>
+            <p style={{ fontWeight: 700, marginBottom: 8, fontSize: 10, letterSpacing: 1.5, textTransform: "uppercase", color: "var(--text-muted)" }}>Quantity</p>
+            <div style={{ display: "flex", alignItems: "center", border: "1.5px solid var(--border)", borderRadius: 4, width: "fit-content" }}>
+              <button onClick={() => setQty(q => Math.max(1, q - 1))} style={{ width: 36, height: 36, background: "none", border: "none", cursor: "pointer", fontSize: 18 }}>−</button>
+              <span style={{ width: 40, textAlign: "center", fontWeight: 700 }}>{qty}</span>
+              <button onClick={() => setQty(q => q + 1)} style={{ width: 36, height: 36, background: "none", border: "none", cursor: "pointer", fontSize: 18 }}>+</button>
+            </div>
+          </div>
+<Link
+  to={`/product/${product.id}`}
+  className="eye-btn"
+  onClick={(e) => e.stopPropagation()}
+  title="View Full Details"
+>
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+    <circle cx="12" cy="12" r="3"/>
+  </svg>
+</Link>
+          <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
+            <button onClick={addToCart} disabled={!product.inStock} className="btn-checkout" style={{ flex: 1, opacity: product.inStock ? 1 : 0.5, cursor: product.inStock ? "pointer" : "not-allowed" }}>
+              {!product.inStock ? "Out of Stock" : inCart ? "✓ Add More" : "Add to Cart"}
+            </button>
+            <button onClick={toggleWishlist} style={{ padding: "0 18px", borderRadius: 3, border: "1.5px solid var(--border)", background: inWishlist ? "var(--primary)" : "transparent", color: inWishlist ? "#fff" : "var(--text)", cursor: "pointer", fontSize: 18 }}>
+              {inWishlist ? "❤️" : "🤍"}
+            </button>
+          </div>
+
+          
+            href={`https://wa.me/918690666771?text=Hi! I'm interested in ${encodeURIComponent(product.name)} (${formatPrice(product.price, currency)})`}
+            target="_blank" rel="noreferrer"
+            style={{ display: "block", textAlign: "center", padding: 13, background: "#25D366", color: "#fff", borderRadius: 3, fontSize: 10, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", textDecoration: "none" }}
+          >
+            💬 Order via WhatsApp
+          </a>
+        </div>
+      </div>
+
+      <ProductReviews product={product} />
+    </div>
   );
 }
 // ─────────────────────────────────────────────
@@ -2694,6 +2899,7 @@ function AppInner() {
             <Route path="/rfo-panel" element={<RFOPanel />} />
             <Route path="/checkout" element={<Checkout cart={cart} setCart={setCart} />} />
 <Route path="*" element={<NotFound />} />
+           <Route path="/product/:id" element={<ProductPage cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
  </Routes>
 {!isAdminPage && <Footer />}
 {!isAdminPage && chatOpen && !cartOpen && <Chatbot onClose={() => setChatOpen(false)} />}
