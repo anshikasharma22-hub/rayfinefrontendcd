@@ -1932,13 +1932,11 @@ function Shop({ cart, setCart, wishlist, setWishlist }) {
   const [search, setSearch] = useState("");
   const [occasion, setOccasion] = useState("All");
   const [sort, setSort] = useState("default");
-  const [products, setProducts] = useState([]);
   const [showInStock, setShowInStock] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [priceRange, setPriceRange] = useState([0, 50000]);
   const [showFilters, setShowFilters] = useState(false);
+  const { products, loading } = useProducts();
 
-  // Read URL params — occasion aaye toh category reset, category aaye toh occasion reset
   useEffect(() => {
     const cat = searchParams.get("cat");
     const occ = searchParams.get("occasion");
@@ -1946,10 +1944,10 @@ function Shop({ cart, setCart, wishlist, setWishlist }) {
 
     if (occ) {
       setOccasion(occ);
-      setCategory("All"); // ← KEY FIX
+      setCategory("All");
     } else if (cat) {
       setCategory(cat);
-      setOccasion("All"); // ← KEY FIX
+      setOccasion("All");
     } else {
       setCategory("All");
       setOccasion("All");
@@ -1957,9 +1955,8 @@ function Shop({ cart, setCart, wishlist, setWishlist }) {
     if (q) setSearch(q); else setSearch("");
   }, [searchParams]);
 
-
-const { products, loading } = useProducts();
   let filtered = products.filter(p => {
+    
     // Category filter
     const matchCat =
       category === "All"   ? true :
