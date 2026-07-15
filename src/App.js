@@ -2081,7 +2081,7 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
               {inWishlist ? "❤️" : "🤍"}
             </button>
           </div>
-
+<a
           
             href={`https://wa.me/918690666771?text=Hi! I'm interested in ${encodeURIComponent(product.name)} (${formatPrice(product.price, currency)})`}
             target="_blank"
