@@ -157,7 +157,36 @@ function normalizeProduct(p) {
 // ─────────────────────────────────────────────
 const RecentlyViewedContext = createContext({ viewed: [], addViewed: () => {} });
 function useRecentlyViewed() { return useContext(RecentlyViewedContext); }
+// ─────────────────────────────────────────────
+// PRODUCTS CONTEXT — single shared fetch
+// ─────────────────────────────────────────────
+const ProductsContext = createContext({ products: [], loading: true, refetch: () => {} });
+function useProducts() { return useContext(ProductsContext); }
 
+function ProductsProvider({ children }) {
+  const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const fetchProducts = useCallback(() => {
+    setLoading(true);
+    fetch("https://rayfinesite-3.onrender.com/api/products")
+      .then(res => res.json())
+      .then(data => {
+        const list = Array.isArray(data?.data) ? data.data : [];
+        setProducts(list.map(normalizeProduct));
+        setLoading(false);
+      })
+      .catch(err => { console.error(err); setLoading(false); });
+  }, []);
+
+  useEffect(() => { fetchProducts(); }, [fetchProducts]);
+
+  return (
+    <ProductsContext.Provider value={{ products, loading, refetch: fetchProducts }}>
+      {children}
+    </ProductsContext.Provider>
+  );
+}
 // ─────────────────────────────────────────────
 // TOAST NOTIFICATION
 // ─────────────────────────────────────────────
@@ -1225,24 +1254,16 @@ function TrackOrderPage() {
 // BESTSELLERS SECTION — horizontal scroll
 // ─────────────────────────────────────────────
 // ─────────────────────────────────────────────
-function BestsellersSection({ cart, setCart, wishlist, setWishlist }) {
-  const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    fetch("https://rayfinesite-3.onrender.com/api/products")
-      .then(res => res.json())
-      .then(data => {
-        const list = Array.isArray(data?.data) ? data.data : [];
-        const fixed = list.map(normalizeProduct); // ← CHANGED
-        setProducts(fixed.filter(p => p.inStock).slice(0, 10));
-        setLoading(false);
-      })
-      .catch(err => { console.error(err); setLoading(false); });
-  }, []);
 
 
-  if (products.length === 0 && !loading) return null;
+  function BestsellersSection({ cart, setCart, wishlist, setWishlist }) {
+  const { products, loading } = useProducts();
+  const products_bestsellers = products.filter(p => p.inStock).slice(0, 10);
+
+  if (products_bestsellers.length === 0 && !loading) return null;
+
+
+  
 
   return (
     <section style={{
@@ -1288,8 +1309,8 @@ function BestsellersSection({ cart, setCart, wishlist, setWishlist }) {
               <SkeletonCard />
             </div>
           ))
-        ) : (
-          products.map(p => (
+       ) : (
+          products_bestsellers.map(p => (
             <div key={p._id || p.id} style={{ minWidth: 200, maxWidth: 200, flexShrink: 0, scrollSnapAlign: "start", display: "flex", flexDirection: "column", height: "100%" }}>
               <ProductCard product={p} cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />
             </div>
@@ -1832,23 +1853,10 @@ function ReviewsSection() {
 // TRENDING SECTION — full grid from API
 // ─────────────────────────────────────────────
 function TrendingSection({ cart, setCart, wishlist, setWishlist }) {
-  const [featured, setFeatured] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { products, loading } = useProducts();
+  const featured = products.map((p, i) => ({ ...p, isNew: i < 4 })).slice(0, 8);
 
-  useEffect(() => {
-    fetch("https://rayfinesite-3.onrender.com/api/products")
-      .then(res => res.json())
-      .then(data => {
-        const list = Array.isArray(data?.data) ? data.data : [];
-        const fixed = list.map((p, i) => ({
-          ...normalizeProduct(p), // ← USE HELPER + isNew logic
-          isNew: i < 4,
-        }));
-        setFeatured(fixed.slice(0, 8));
-        setLoading(false);
-      })
-      .catch(err => { console.error(err); setLoading(false); });
-  }, []);
+  
  return (
     <section className="featured-section" style={{ minHeight: loading ? "600px" : "auto" }}>
       <SectionDivider subtitle="Curated For You" title="Trending Now" />
@@ -1949,17 +1957,8 @@ function Shop({ cart, setCart, wishlist, setWishlist }) {
     if (q) setSearch(q); else setSearch("");
   }, [searchParams]);
 
-  useEffect(() => {
-    fetch("https://rayfinesite-3.onrender.com/api/products")
-      .then(res => res.json())
-      .then(data => {
-        const list = Array.isArray(data?.data) ? data.data : [];
-        setProducts(list.map(normalizeProduct));
-        setLoading(false);
-      })
-      .catch(err => { console.error(err); setLoading(false); });
-  }, []);
 
+const { products, loading } = useProducts();
   let filtered = products.filter(p => {
     // Category filter
     const matchCat =
@@ -2712,5 +2711,11 @@ function AppInner() {
 // APP ROOT
 // ─────────────────────────────────────────────
 export default function App() {
-  return <BrowserRouter><AppInner /></BrowserRouter>;
+  return (
+    <BrowserRouter>
+      <ProductsProvider>
+        <AppInner />
+      </ProductsProvider>
+    </BrowserRouter>
+  );
 }
