@@ -997,7 +997,20 @@ function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
         style={{ cursor: "pointer", opacity: product.inStock ? 1 : 0.7 }}
       >
         <div className="product-img-wrap">
-         <LazyImage src={product.image} alt={product.name} />
+          <LazyImage src={product.image} alt={product.name} />
+
+          <Link
+            to={`/product/${product.id}`}
+            className="eye-btn"
+            onClick={(e) => e.stopPropagation()}
+            title="View Full Details"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+          </Link>
+
           <button className={`wishlist-btn ${inWishlist ? "active" : ""}`} onClick={toggleWishlist}>
             {inWishlist ? "❤️" : "🤍"}
           </button>
@@ -1954,6 +1967,7 @@ function ProductReviews({ product }) {
   );
 }
 
+
 // ── FULL PRODUCT PAGE ──
 function ProductPage({ cart, setCart, wishlist, setWishlist }) {
   const { id } = useParams();
@@ -2070,7 +2084,8 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
 
           
             href={`https://wa.me/918690666771?text=Hi! I'm interested in ${encodeURIComponent(product.name)} (${formatPrice(product.price, currency)})`}
-            target="_blank" rel="noreferrer"
+            target="_blank"
+            rel="noreferrer"
             style={{ display: "block", textAlign: "center", padding: 13, background: "#25D366", color: "#fff", borderRadius: 3, fontSize: 10, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", textDecoration: "none" }}
           >
             💬 Order via WhatsApp
@@ -2831,6 +2846,9 @@ function CustomerAccount({ userAuth }) {
 // ─────────────────────────────────────────────
 // APP INNER
 // ─────────────────────────────────────────────
+// ─────────────────────────────────────────────
+// APP INNER
+// ─────────────────────────────────────────────
 function AppInner() {
   const loc = useLocation();
   const [cart, setCart] = useState([]);
@@ -2878,25 +2896,24 @@ function AppInner() {
           {!isAdminPage && <CartDrawer cart={cart} setCart={setCart} open={cartOpen} onClose={() => setCartOpen(false)} />}
 
           <Routes>
-            <Route path="/"          element={<Home     cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
-            <Route path="/shop"      element={<Shop     cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
-            <Route path="/wishlist"  element={<Wishlist wishlist={wishlist} setWishlist={setWishlist} cart={cart} setCart={setCart} />} />
-            <Route path="/account"   element={<CustomerAccount userAuth={userAuth} />} />
-            <Route path="/about"     element={<About />} />
-            <Route path="/contact"   element={<Contact />} />
-            <Route path="/track"     element={<TrackOrderPage />} />
-            <Route path="/terms"     element={<Terms />} />
-            <Route path="/login"     element={<Login />} />
-            <Route path="/rfo-panel" element={<RFOPanel />} />
-            <Route path="/checkout" element={<Checkout cart={cart} setCart={setCart} />} />
-<Route path="*" element={<NotFound />} />
-      <Route path="/checkout" element={<Checkout cart={cart} setCart={setCart} />} />
-<Route path="/product/:id" element={<ProductPage cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
-<Route path="*" element={<NotFound />} />
- </Routes>
-{!isAdminPage && <Footer />}
-{!isAdminPage && chatOpen && !cartOpen && <Chatbot onClose={() => setChatOpen(false)} />}
-{!isAdminPage && <WhatsAppFloat onOpenChat={() => setChatOpen(true)} />}
+            <Route path="/"           element={<Home     cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
+            <Route path="/shop"       element={<Shop     cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
+            <Route path="/wishlist"   element={<Wishlist wishlist={wishlist} setWishlist={setWishlist} cart={cart} setCart={setCart} />} />
+            <Route path="/account"    element={<CustomerAccount userAuth={userAuth} />} />
+            <Route path="/about"      element={<About />} />
+            <Route path="/contact"    element={<Contact />} />
+            <Route path="/track"      element={<TrackOrderPage />} />
+            <Route path="/terms"      element={<Terms />} />
+            <Route path="/login"      element={<Login />} />
+            <Route path="/rfo-panel"  element={<RFOPanel />} />
+            <Route path="/checkout"   element={<Checkout cart={cart} setCart={setCart} />} />
+            <Route path="/product/:id" element={<ProductPage cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
+            <Route path="*"           element={<NotFound />} />
+          </Routes>
+
+          {!isAdminPage && <Footer />}
+          {!isAdminPage && chatOpen && !cartOpen && <Chatbot onClose={() => setChatOpen(false)} />}
+          {!isAdminPage && <WhatsAppFloat onOpenChat={() => setChatOpen(true)} />}
           <ToastContainer toasts={toasts} />
         </ToastContext.Provider>
       </RecentlyViewedContext.Provider>
