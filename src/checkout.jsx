@@ -1,16 +1,12 @@
-import React, { useState } from "react";
+import React, { useState, useContext } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useCurrency } from "./App";
 
-const API_BASE = "https://rayfinesite-3.onrender.com";
+const API_BASE = process.env.REACT_APP_API_URL || "https://YOUR-BACKEND.onrender.com";
 
-// ── Load Razorpay checkout.js script once, reuse if already loaded ──
 function loadRazorpayScript() {
   return new Promise((resolve) => {
-    if (window.Razorpay) {
-      resolve(true);
-      return;
-    }
+    if (window.Razorpay) return resolve(true);
     const script = document.createElement("script");
     script.src = "https://checkout.razorpay.com/v1/checkout.js";
     script.onload = () => resolve(true);
@@ -56,7 +52,7 @@ function Checkout({ cart, setCart }) {
     }
   };
 
-  const finishOrder = () => {
+  const finalizeOrder = () => {
     const orderId = `RFO-${Date.now()}`;
     setOrderPlaced(true);
     setTimeout(() => {
@@ -77,23 +73,19 @@ function Checkout({ cart, setCart }) {
       alert("Enter valid phone number");
       return;
     }
-    // Total is always in INR (base currency) — this is what actually gets charged
-    if (total <= 0) {
-      alert("Order total must be greater than zero");
-      return;
-    }
 
     setLoading(true);
 
-    const scriptLoaded = await loadRazorpayScript();
-    if (!scriptLoaded) {
-      setLoading(false);
-      setPaymentError("Unable to load payment gateway. Please check your internet connection and try again.");
-      return;
-    }
-
     try {
-      // 1️⃣ Create order on the backend (amount in INR rupees, backend converts to paise)
+      // 1. Load Razorpay checkout script
+      const scriptLoaded = await loadRazorpayScript();
+      if (!scriptLoaded) {
+        setLoading(false);
+        setPaymentError("Could not load payment gateway. Check your internet connection.");
+        return;
+      }
+
+      // 2. Create order on backend (amount always sent in INR rupees, backend converts to paise)
       const orderRes = await fetch(`${API_BASE}/api/create-order`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -103,26 +95,26 @@ function Checkout({ cart, setCart }) {
 
       if (!orderData.success) {
         setLoading(false);
-        setPaymentError(orderData.error || "Could not initiate payment. Please try again.");
+        setPaymentError(orderData.error || "Could not create payment order.");
         return;
       }
 
-      // 2️⃣ Open Razorpay Checkout
+      // 3. Open Razorpay checkout modal
       const options = {
         key: orderData.key_id,
         amount: orderData.amount,
-        currency: orderData.currency || "INR",
+        currency: orderData.currency,
         name: "Ray Fine Ornates",
-        description: "Order Payment",
+        description: "Handcrafted Jewelry Order",
         order_id: orderData.id,
         prefill: {
           name: customer.name,
           email: customer.email,
           contact: customer.phone,
         },
-        theme: { color: "#B07A5A" },
-        handler: async (response) => {
-          // 3️⃣ Verify payment on the backend
+        theme: { color: "#C4607A" },
+        handler: async function (response) {
+          // 4. Verify payment on backend
           try {
             const verifyRes = await fetch(`${API_BASE}/api/verify-payment`, {
               method: "POST",
@@ -134,34 +126,36 @@ function Checkout({ cart, setCart }) {
               }),
             });
             const verifyData = await verifyRes.json();
+
             setLoading(false);
 
             if (verifyData.success) {
-              finishOrder();
+              finalizeOrder();
             } else {
-              setPaymentError(verifyData.error || "Payment verification failed. If money was deducted, please contact support.");
+              setPaymentError(verifyData.error || "Payment verification failed. Please contact support.");
             }
           } catch (err) {
             setLoading(false);
-            setPaymentError("Payment verification failed. If money was deducted, please contact support on WhatsApp.");
+            setPaymentError("Payment verification failed. Please contact support.");
           }
         },
         modal: {
-          ondismiss: () => {
+          ondismiss: function () {
             setLoading(false);
+            setPaymentError("Payment cancelled.");
           },
         },
       };
 
       const rzp = new window.Razorpay(options);
-      rzp.on("payment.failed", () => {
+      rzp.on("payment.failed", function (response) {
         setLoading(false);
-        setPaymentError("Payment failed. Please try again or use a different payment method.");
+        setPaymentError(response.error?.description || "Payment failed. Please try again.");
       });
       rzp.open();
     } catch (err) {
       setLoading(false);
-      setPaymentError("Something went wrong while starting payment. Please try again.");
+      setPaymentError("Something went wrong. Please try again.");
     }
   };
 
@@ -204,7 +198,7 @@ function Checkout({ cart, setCart }) {
         <p>Complete your order</p>
       </div>
 
-      <div className="checkout-grid">
+      <div style={{ maxWidth: "1200px", margin: "0 auto", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "40px", padding: "60px 40px 100px", alignItems: "start" }}>
         {/* LEFT: FORM */}
         <div>
           <h2 style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "28px", color: "var(--primary)", marginBottom: "28px" }}>Delivery Information</h2>
@@ -304,7 +298,7 @@ function Checkout({ cart, setCart }) {
         </div>
 
         {/* RIGHT: ORDER SUMMARY */}
-        <div className="checkout-summary" style={{ position: "sticky", top: "100px" }}>
+        <div style={{ position: "sticky", top: "100px" }}>
           <div style={{ background: "#fff", border: "1.5px solid var(--border-light)", borderRadius: "14px", padding: "32px", boxShadow: "0 4px 20px rgba(44,36,24,0.08)" }}>
             <h3 style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "24px", color: "var(--primary)", marginBottom: "24px" }}>Order Summary</h3>
 
@@ -357,7 +351,7 @@ function Checkout({ cart, setCart }) {
             </div>
 
             {paymentError && (
-              <p style={{ fontSize: "12px", color: "#c0392b", fontWeight: 600, marginBottom: "14px", textAlign: "center", lineHeight: 1.6 }}>
+              <p style={{ fontSize: "12px", color: "#c0392b", fontWeight: 600, marginBottom: "16px", textAlign: "center" }}>
                 {paymentError}
               </p>
             )}
@@ -368,7 +362,7 @@ function Checkout({ cart, setCart }) {
               disabled={loading}
               style={{ width: "100%", padding: "16px", background: loading ? "#c4a98a" : "var(--text)", color: "#fff", border: "none", borderRadius: "6px", fontSize: "13px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase", cursor: loading ? "not-allowed" : "pointer", marginBottom: "12px", transition: "background 0.3s" }}
             >
-              {loading ? "Processing..." : `Pay ${formatPrice(total)} →`}
+              {loading ? "Processing..." : "Pay & Place Order →"}
             </button>
 
             <Link
@@ -391,26 +385,6 @@ function Checkout({ cart, setCart }) {
         @keyframes bounce {
           0%, 100% { transform: scale(1); }
           50% { transform: scale(1.1); }
-        }
-        .checkout-grid {
-          max-width: 1200px;
-          margin: 0 auto;
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 40px;
-          padding: 60px 40px 100px;
-          align-items: start;
-        }
-        @media (max-width: 860px) {
-          .checkout-grid {
-            grid-template-columns: 1fr;
-            padding: 24px 16px 60px;
-            gap: 28px;
-          }
-          .checkout-summary {
-            position: static !important;
-            top: auto !important;
-          }
         }
       `}</style>
     </div>
