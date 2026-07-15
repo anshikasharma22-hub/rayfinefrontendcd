@@ -2,7 +2,7 @@ import React, { useState, useContext } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useCurrency } from "./App";
 
-const API_BASE = process.env.REACT_APP_API_URL || "https://YOUR-BACKEND.onrender.com";
+const API_BASE = process.env.REACT_APP_API_URL || "https://rayfinesite-3.onrender.com";
 
 function loadRazorpayScript() {
   return new Promise((resolve) => {
