@@ -1501,7 +1501,8 @@ function CategorySection() {
 // ─────────────────────────────────────────────
 function WriteReviewModal({ onClose, onSubmitted, defaultProduct }) {
   const [form, setForm] = useState({ name: "", product: defaultProduct || "", rating: 5, text: "" });
-  
+  const [sending, setSending] = useState(false);   
+  const [error, setError] = useState("");  
 
   const submit = async () => {
   if (!form.name.trim() || !form.text.trim()) {
@@ -2057,17 +2058,7 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
               <button onClick={() => setQty(q => q + 1)} style={{ width: 36, height: 36, background: "none", border: "none", cursor: "pointer", fontSize: 18 }}>+</button>
             </div>
           </div>
-<Link
-  to={`/product/${product.id}`}
-  className="eye-btn"
-  onClick={(e) => e.stopPropagation()}
-  title="View Full Details"
->
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-    <circle cx="12" cy="12" r="3"/>
-  </svg>
-</Link>
+
           <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
             <button onClick={addToCart} disabled={!product.inStock} className="btn-checkout" style={{ flex: 1, opacity: product.inStock ? 1 : 0.5, cursor: product.inStock ? "pointer" : "not-allowed" }}>
               {!product.inStock ? "Out of Stock" : inCart ? "✓ Add More" : "Add to Cart"}
@@ -2899,7 +2890,9 @@ function AppInner() {
             <Route path="/rfo-panel" element={<RFOPanel />} />
             <Route path="/checkout" element={<Checkout cart={cart} setCart={setCart} />} />
 <Route path="*" element={<NotFound />} />
-           <Route path="/product/:id" element={<ProductPage cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
+      <Route path="/checkout" element={<Checkout cart={cart} setCart={setCart} />} />
+<Route path="/product/:id" element={<ProductPage cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
+<Route path="*" element={<NotFound />} />
  </Routes>
 {!isAdminPage && <Footer />}
 {!isAdminPage && chatOpen && !cartOpen && <Chatbot onClose={() => setChatOpen(false)} />}
