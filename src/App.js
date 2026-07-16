@@ -138,11 +138,12 @@ function sanitizeImageUrl(url) {
   return url.replace(/^http:\/\//i, "https://").split(",")[0].trim();
 }
 
+// ✅ Already achha hai but ensure id is always string + consistent
 function normalizeProduct(p) {
   const stockVal = p.stock || 0;
   return {
     ...p,
-    id: p._id || p.id,
+    id: String(p._id || p.id), // ← always a string, always present
     inStock: p.in_stock && stockVal > 0,
     stock: stockVal,
     originalPrice: p.original_price,
@@ -322,7 +323,7 @@ function ProductModal({ product, onClose, cart, setCart, wishlist, setWishlist }
   const rippleRef = useRef(null);
 
   const productId = product.id || product._id;
-  const inWishlist = wishlist.find(w => (w.id || w._id) === productId);
+ const inWishlist = wishlist.find(w => w.id === productId);
   const inCart = cart.find(c => c.id === productId && c.selectedVariant === selectedVariant);
   const discount = product.originalPrice
     ? Math.round((1 - product.price / product.originalPrice) * 100)
@@ -1639,19 +1640,20 @@ function ReviewsSection() {
   const allReviews = [...realReviews, ...TESTIMONIALS];
   const total = allReviews.length;
 
-  const goTo = (idx) => {
-    if (isAnimating) return;
-    setIsAnimating(true);
-    setActiveIdx((idx + total) % total);
-    setTimeout(() => setIsAnimating(false), 400);
-  };
+ // ✅ Fix — useCallback lagao
+const goTo = useCallback((idx) => {
+  setIsAnimating(prev => {
+    if (prev) return prev; // already animating, skip
+    return true;
+  });
+  setActiveIdx(prev => (idx + total) % total);
+  setTimeout(() => setIsAnimating(false), 400);
+}, [total]);
 
-  // auto-advance
-  useEffect(() => {
-    const t = setInterval(() => goTo(activeIdx + 1), 4500);
-    return () => clearInterval(t);
-  }, [activeIdx, goTo]);
-
+useEffect(() => {
+  const t = setInterval(() => goTo(activeIdx + 1), 4500);
+  return () => clearInterval(t);
+}, [activeIdx, goTo]);
   const stars = (n) => "★".repeat(n) + "☆".repeat(5 - n);
 
   return (
@@ -2843,9 +2845,7 @@ function CustomerAccount({ userAuth }) {
   );
 }
 
-// ─────────────────────────────────────────────
-// APP INNER
-// ─────────────────────────────────────────────
+
 // ─────────────────────────────────────────────
 // APP INNER
 // ─────────────────────────────────────────────
@@ -2859,11 +2859,12 @@ function AppInner() {
   const [currency, setCurrency] = useState(CURRENCIES[0]);
   const [viewed, setViewed] = useState([]);
   const userAuth = useUserAuth();
+  const adminAuth = useAdminAuth(); // ✅ yahan top-level pe declare karo, kisi callback ke andar nahi
   const isAdminPage = loc.pathname === "/rfo-panel" || loc.pathname === "/login";
 
   const addViewed = useCallback((product) => {
     setViewed(prev => {
-      const filtered = prev.filter(p => (p._id || p.id) !== (product._id || product.id));
+      const filtered = prev.filter(p => p.id !== product.id); // ✅ normalizeProduct fix ke baad simple .id
       return [product, ...filtered].slice(0, 10);
     });
   }, []);
@@ -2879,7 +2880,7 @@ function AppInner() {
     const handler = (e) => {
       keys.push(e.key);
       if (keys.length > 3) keys.shift();
-      if (keys.join("") === "rfo") window.location.href = "/rfo-panel";
+      if (keys.join("") === "rfo") window.location.href = "/login"; // ✅ ab seedha /login pe bhejo, /rfo-panel direct nahi
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
@@ -2895,6 +2896,7 @@ function AppInner() {
           {!isAdminPage && <Navbar cart={cart} wishlist={wishlist} onCartOpen={() => setCartOpen(true)} user={userAuth.user} />}
           {!isAdminPage && <CartDrawer cart={cart} setCart={setCart} open={cartOpen} onClose={() => setCartOpen(false)} />}
 
+          {/* ✅ Sirf EK <Routes> block, saare routes isi ke andar */}
           <Routes>
             <Route path="/"           element={<Home     cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
             <Route path="/shop"       element={<Shop     cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
@@ -2904,11 +2906,21 @@ function AppInner() {
             <Route path="/contact"    element={<Contact />} />
             <Route path="/track"      element={<TrackOrderPage />} />
             <Route path="/terms"      element={<Terms />} />
-            <Route path="/login"      element={<Login />} />
-            <Route path="/rfo-panel"  element={<RFOPanel />} />
             <Route path="/checkout"   element={<Checkout cart={cart} setCart={setCart} />} />
             <Route path="/product/:id" element={<ProductPage cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
-            <Route path="*"           element={<NotFound />} />
+
+            {/* ✅ Admin routes — duplicate hata diya, sirf ek baar */}
+            <Route path="/login"      element={<Login adminAuth={adminAuth} />} />
+            <Route
+              path="/rfo-panel"
+              element={
+                adminAuth.isAdmin
+                  ? <RFOPanel onLogout={adminAuth.logoutAdmin} />
+                  : <Navigate to="/login" replace />
+              }
+            />
+
+            <Route path="*" element={<NotFound />} />
           </Routes>
 
           {!isAdminPage && <Footer />}
