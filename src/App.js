@@ -1502,13 +1502,14 @@ function ProductReviews({ product }) {
 
 
 // ── FULL PRODUCT PAGE ──
+// ── FULL PRODUCT PAGE ──
 function ProductPage({ cart, setCart, wishlist, setWishlist }) {
   const { id } = useParams();
   const navigate = useNavigate();
   const { products, loading } = useProducts();
   const { currency } = useCurrency();
   const { showToast } = useToast();
-  const { openCart } = useCartUI(); // ✅ add this — cart drawer auto-open ke liye
+  const { openCart } = useCartUI();
   const [selectedVariant, setSelectedVariant] = useState("");
   const [qty, setQty] = useState(1);
   const [imgIdx, setImgIdx] = useState(0);
@@ -1531,14 +1532,14 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
   }
 
   const productId = product.id;
-  const inWishlist = wishlist.find(w => w.id === productId); // ✅ simplified — normalizeProduct guarantees .id
+  const inWishlist = wishlist.find(w => w.id === productId);
   const inCart = cart.find(c => c.id === productId && c.selectedVariant === selectedVariant);
   const discount = product.originalPrice ? Math.round((1 - product.price / product.originalPrice) * 100) : null;
   const images = product.images?.length ? product.images : [product.image];
 
   const addToCart = () => {
     if (!product.inStock) return;
-    if (qty < 1) return; // ✅ safety check
+    if (qty < 1) return;
 
     if (inCart) {
       setCart(cart.map(c =>
@@ -1551,22 +1552,129 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
     }
 
     showToast(`${product.name} added to cart!`, "success");
-    openCart(); // ✅ cart drawer khud khul jayega — issue #2 fix
+    openCart();
   };
 
   const toggleWishlist = () => {
     if (inWishlist) {
-      setWishlist(wishlist.filter(w => w.id !== productId)); // ✅ simplified
-      showToast("Removed from wishlist", "error"); // ✅ pehle missing tha, ab feedback milega
+      setWishlist(wishlist.filter(w => w.id !== productId));
+      showToast("Removed from wishlist", "error");
     } else {
       setWishlist([...wishlist, { ...product, id: productId }]);
       showToast("Added to wishlist ♥", "success");
     }
   };
 
-  
-<a
-          
+  return (
+    <div className="page-content">
+      <div style={{ maxWidth: 1200, margin: "0 auto", padding: "32px 40px 0" }}>
+        <button
+          onClick={() => navigate(-1)}
+          style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", fontSize: 12, letterSpacing: 1, fontWeight: 600, padding: 0 }}
+        >
+          ← Back
+        </button>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 56, maxWidth: 1200, margin: "0 auto", padding: "24px 40px 60px" }} className="pdp-grid">
+        {/* ── IMAGE GALLERY ── */}
+        <div>
+          <div className="product-img-wrap" style={{ borderRadius: 12, marginBottom: 12 }}>
+            <LazyImage src={images[imgIdx]} alt={product.name} eager />
+            {discount && <div className="sale-badge">-{discount}%</div>}
+            {!product.inStock && <div className="sale-badge" style={{ background: "#555" }}>Out of Stock</div>}
+            <button
+              onClick={toggleWishlist}
+              className={`wishlist-btn ${inWishlist ? "active" : ""}`}
+              style={{ position: "absolute" }}
+            >
+              {inWishlist ? "❤️" : "🤍"}
+            </button>
+          </div>
+          {images.length > 1 && (
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {images.map((img, i) => (
+                <button
+                  key={i}
+                  onClick={() => setImgIdx(i)}
+                  style={{
+                    width: 64, height: 64, borderRadius: 6, overflow: "hidden", padding: 0,
+                    border: i === imgIdx ? "2px solid var(--primary)" : "1.5px solid var(--border-light)",
+                    cursor: "pointer", background: "none", flexShrink: 0,
+                  }}
+                >
+                  <LazyImage src={img} alt={`${product.name} ${i + 1}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* ── PRODUCT INFO ── */}
+        <div>
+          <p style={{ fontSize: 11, letterSpacing: 2, textTransform: "uppercase", color: "var(--primary)", fontWeight: 700, marginBottom: 10 }}>
+            {product.category}
+          </p>
+          <h1 style={{ fontFamily: "Playfair Display, serif", fontSize: "clamp(26px, 3vw, 38px)", fontWeight: 400, color: "var(--text)", marginBottom: 14, lineHeight: 1.2 }}>
+            {product.name}
+          </h1>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20 }}>
+            <span style={{ fontSize: 24, fontWeight: 700, color: "var(--primary)" }}>{formatPrice(product.price, currency)}</span>
+            {product.originalPrice && (
+              <span style={{ fontSize: 15, color: "var(--text-light)", textDecoration: "line-through" }}>{formatPrice(product.originalPrice, currency)}</span>
+            )}
+          </div>
+
+          <p style={{ color: "var(--text-muted)", lineHeight: 1.8, fontSize: 14, marginBottom: 24 }}>
+            {product.description}
+          </p>
+
+          {product.variants?.length > 0 && (
+            <div style={{ marginBottom: 24 }}>
+              <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase", color: "var(--text-muted)", marginBottom: 10 }}>
+                Variant: {selectedVariant}
+              </p>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {product.variants.map(v => (
+                  <button
+                    key={v}
+                    onClick={() => setSelectedVariant(v)}
+                    style={{
+                      padding: "8px 18px", borderRadius: 2, fontSize: 12, fontWeight: 600, cursor: "pointer",
+                      background: v === selectedVariant ? "var(--primary)" : "transparent",
+                      color: v === selectedVariant ? "#fff" : "var(--text-muted)",
+                      border: v === selectedVariant ? "1.5px solid var(--primary)" : "1.5px solid var(--border)",
+                    }}
+                  >
+                    {v}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div style={{ display: "flex", alignItems: "center", gap: 16, marginBottom: 24 }}>
+            <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase", color: "var(--text-muted)" }}>Qty</p>
+            <div className="qty-controls" style={{ marginTop: 0 }}>
+              <button onClick={() => setQty(q => Math.max(1, q - 1))}>−</button>
+              <span>{qty}</span>
+              <button onClick={() => setQty(q => q + 1)}>+</button>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 12, marginBottom: 14 }}>
+            <button
+              className="btn-checkout"
+              onClick={addToCart}
+              disabled={!product.inStock}
+              style={{ opacity: product.inStock ? 1 : 0.5, cursor: product.inStock ? "pointer" : "not-allowed" }}
+            >
+              {!product.inStock ? "Out of Stock" : inCart ? "✓ Added — Add More" : "Add to Cart"}
+            </button>
+          </div>
+
+          <a
             href={`https://wa.me/918690666771?text=Hi! I'm interested in ${encodeURIComponent(product.name)} (${formatPrice(product.price, currency)})`}
             target="_blank"
             rel="noreferrer"
@@ -1578,6 +1686,12 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
       </div>
 
       <ProductReviews product={product} />
+
+      <style>{`
+        @media (max-width: 768px) {
+          .pdp-grid { grid-template-columns: 1fr !important; padding: 16px 20px 40px !important; gap: 24px !important; }
+        }
+      `}</style>
     </div>
   );
 }
