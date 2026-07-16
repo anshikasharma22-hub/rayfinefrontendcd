@@ -2182,7 +2182,7 @@ details p {
   .nav-links a { padding: 12px 0; border-bottom: 1px solid var(--border-light); font-size: 11px; }
   .nav-links a:last-child { border-bottom: none; }
   .nav-links.open { display: flex; }
-  .hamburger {flex-shrink: 0;}
+  .hamburger { display: flex; flex-shrink: 0; }
   .hero { height: 85vh; min-height: 480px; }
   .hero-overlay { padding: 0 6% 7%; }
   .categories-section, .featured-section, .testimonials-section { padding: 48px 20px; }
