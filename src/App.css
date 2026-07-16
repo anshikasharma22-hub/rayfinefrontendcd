@@ -60,13 +60,10 @@ body {
   background: var(--bg);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  
   min-height: 100vh;
 }
 
-body.modal-open {
-  overflow: hidden;
-}
 
 /* ── GLOBAL ── */
 img {
@@ -103,6 +100,7 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
   height: 34px;
   display: flex;
   align-items: center;
+  position: static;
   justify-content: center;
   font-size: 11px;
   letter-spacing: 2.5px;
@@ -118,7 +116,7 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
 .worldwide-strip {
   background: var(--cream);
   border-bottom: 1px solid var(--border-light);
-  overflow: hidden;
+  
   height: 34px;
   display: flex;
   align-items: center;
@@ -149,7 +147,7 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
 
 /* ── NAVBAR ── */
 .navbar {
-  position: sticky;
+  position: static;
   top: 0;
   z-index: 1000;
   display: flex;
@@ -1637,14 +1635,7 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
   position: relative;
 }
 .cat-tab::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(135deg, var(--primary), #D47A91);
-  opacity: 0;
-  border-radius: 2px;
-  transition: opacity 0.2s ease;
-  z-index: -1;
+  display: none;
 }
 .cat-tab:hover { 
   border-color: var(--primary);
@@ -1652,12 +1643,11 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
   transform: translateY(-2px);
 }
 .cat-tab.active { 
-  border-color: var(--primary); 
+ background: linear-gradient(135deg, var(--primary), #D47A91);
+  border-color: var(--primary);
   color: #fff;
 }
-.cat-tab.active::before {
-  opacity: 1;
-}
+
 
 /* ── ABOUT / CONTACT / PAGES ── */
 .page-content { min-height: 100vh; background: var(--bg); }
@@ -2192,7 +2182,7 @@ details p {
   .nav-links a { padding: 12px 0; border-bottom: 1px solid var(--border-light); font-size: 11px; }
   .nav-links a:last-child { border-bottom: none; }
   .nav-links.open { display: flex; }
-  .hamburger { display: flex; }
+  .hamburger {flex-shrink: 0;}
   .hero { height: 85vh; min-height: 480px; }
   .hero-overlay { padding: 0 6% 7%; }
   .categories-section, .featured-section, .testimonials-section { padding: 48px 20px; }
