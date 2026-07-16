@@ -143,13 +143,13 @@ function normalizeProduct(p) {
   const stockVal = p.stock || 0;
   return {
     ...p,
-    id: String(p._id || p.id), // ← always a string, always present
+    id: String(p._id || p.id),
     inStock: p.in_stock && stockVal > 0,
     stock: stockVal,
-    originalPrice: p.original_price,
-    isBestseller: !!p.is_bestseller,
-    isTrending: !!p.is_trending,
-    isNew: !!p.is_new,
+    originalPrice: p.original_price || p.originalPrice || null, // ✅
+    isBestseller: !!(p.is_bestseller ?? p.isBestseller),
+    isTrending: !!(p.is_trending ?? p.isTrending),
+    isNew: !!(p.is_new ?? p.isNew),
     image: sanitizeImageUrl(p.image),
   };
 }
@@ -163,6 +163,8 @@ function useRecentlyViewed() { return useContext(RecentlyViewedContext); }
 // ─────────────────────────────────────────────
 const ProductsContext = createContext({ products: [], loading: true, refetch: () => {} });
 function useProducts() { return useContext(ProductsContext); }
+const CartUIContext = createContext({ openCart: () => {} });
+function useCartUI() { return useContext(CartUIContext); }
 
 function ProductsProvider({ children }) {
   const [products, setProducts] = useState([]);
@@ -948,10 +950,11 @@ function Navbar({ cart, wishlist, onCartOpen, user }) {
 // ─────────────────────────────────────────────
 // PRODUCT CARD
 // ─────────────────────────────────────────────
+
 function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
   const { currency } = useCurrency();
   const { showToast } = useToast();
-  const [showModal, setShowModal] = useState(false);
+  const navigate = useNavigate(); // ✅ add this import from react-router-dom
   const [hovered, setHovered] = useState(false);
   const inWishlist = wishlist.find(w => w.id === product.id);
   const inCart = cart.find(c => c.id === product.id);
@@ -979,65 +982,31 @@ function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
   };
 
   return (
-    <>
-      {showModal && (
-        <ProductModal
-          product={product}
-          onClose={() => setShowModal(false)}
-          cart={cart}
-          setCart={setCart}
-          wishlist={wishlist}
-          setWishlist={setWishlist}
-        />
-      )}
-      <div
-        className="product-card"
-        onClick={() => setShowModal(true)}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
-        style={{ cursor: "pointer", opacity: product.inStock ? 1 : 0.7 }}
-      >
-        <div className="product-img-wrap">
-          <LazyImage src={product.image} alt={product.name} />
+    // ✅ showModal state aur ProductModal render hata diya — ab card seedha PDP pe le jaata hai
+    <div
+      className="product-card"
+      onClick={() => navigate(`/product/${product.id}`)} // ✅ navigate instead of setShowModal(true)
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      style={{ cursor: "pointer", opacity: product.inStock ? 1 : 0.7 }}
+    >
+      <div className="product-img-wrap">
+        <LazyImage src={product.image} alt={product.name} />
 
-          <Link
-            to={`/product/${product.id}`}
-            className="eye-btn"
-            onClick={(e) => e.stopPropagation()}
-            title="View Full Details"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-              <circle cx="12" cy="12" r="3"/>
-            </svg>
-          </Link>
-
-          <button className={`wishlist-btn ${inWishlist ? "active" : ""}`} onClick={toggleWishlist}>
-            {inWishlist ? "❤️" : "🤍"}
+        {/* eye-btn ab optional hai, wahi PDP pe le jaata hai — reference ke liye rakh sakte ho ya hata do */}
+        <button className={`wishlist-btn ${inWishlist ? "active" : ""}`} onClick={toggleWishlist}>
+          {inWishlist ? "❤️" : "🤍"}
+        </button>
+        {!product.inStock && <div className="sale-badge" style={{ background: "#555" }}>Out of Stock</div>}
+        {discount && product.inStock && <div className="sale-badge">-{discount}%</div>}
+        <div className="product-category-tag">{product.category}</div>
+        {product.inStock && (
+          <button className="quick-add-btn" onClick={addToCart} /* ...same as before... */>
+            {inCart ? "✓ Added" : "Quick Add +"}
           </button>
-          {!product.inStock && <div className="sale-badge" style={{ background: "#555" }}>Out of Stock</div>}
-          {discount && product.inStock && <div className="sale-badge">-{discount}%</div>}
-          {product.isNew && product.inStock && !discount && <div className="sale-badge" style={{ background: "#2C2418" }}>✨ New</div>}
-          {product.isBestseller && product.inStock && !discount && !product.isNew && <div className="sale-badge" style={{ background: "#8B6914" }}>⭐ Bestseller</div>}
-          <div className="product-category-tag">{product.category}</div>
-          {product.inStock && (
-            <button
-              className="quick-add-btn"
-              onClick={addToCart}
-              style={{
-                position: "absolute", bottom: 0, left: 0, right: 0,
-                padding: "12px", background: "rgba(44,36,24,0.9)", color: "#fff",
-                border: "none", cursor: "pointer", fontSize: "11px", fontWeight: 700,
-                letterSpacing: "2px", textTransform: "uppercase",
-                transform: hovered ? "translateY(0)" : "translateY(100%)",
-                transition: "transform 0.3s ease",
-              }}
-            >
-              {inCart ? "✓ Added" : "Quick Add +"}
-            </button>
-          )}
-        </div>
-        <div className="product-info">
+        )}
+      </div>
+      <div className="product-info">
           <h4>{product.name}</h4>
           <p className="product-desc">{product.description?.substring(0, 75)}...</p>
           {product.variants && (
@@ -1272,7 +1241,7 @@ function TrackOrderPage() {
 
   function BestsellersSection({ cart, setCart, wishlist, setWishlist }) {
   const { products, loading } = useProducts();
-  const products_bestsellers = products.filter(p => p.inStock).slice(0, 10);
+ const products_bestsellers = products.filter(p => p.inStock && p.isBestseller).slice(0, 10);
 
   if (products_bestsellers.length === 0 && !loading) return null;
 
@@ -1869,8 +1838,10 @@ useEffect(() => {
 // ─────────────────────────────────────────────
 function TrendingSection({ cart, setCart, wishlist, setWishlist }) {
   const { products, loading } = useProducts();
-  const featured = products.map((p, i) => ({ ...p, isNew: i < 4 })).slice(0, 8);
-
+  const featured = products
+  .filter(p => p.inStock && p.isTrending)
+  .map((p, i) => ({ ...p, isNew: i < 4 }))
+  .slice(0, 8);
   
  return (
     <section className="featured-section" style={{ minHeight: loading ? "600px" : "auto" }}>
@@ -1977,6 +1948,7 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
   const { products, loading } = useProducts();
   const { currency } = useCurrency();
   const { showToast } = useToast();
+  const { openCart } = useCartUI(); // ✅ add this — cart drawer auto-open ke liye
   const [selectedVariant, setSelectedVariant] = useState("");
   const [qty, setQty] = useState(1);
   const [imgIdx, setImgIdx] = useState(0);
@@ -1999,90 +1971,40 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
   }
 
   const productId = product.id;
-  const inWishlist = wishlist.find(w => (w.id || w._id) === productId);
+  const inWishlist = wishlist.find(w => w.id === productId); // ✅ simplified — normalizeProduct guarantees .id
   const inCart = cart.find(c => c.id === productId && c.selectedVariant === selectedVariant);
   const discount = product.originalPrice ? Math.round((1 - product.price / product.originalPrice) * 100) : null;
   const images = product.images?.length ? product.images : [product.image];
 
   const addToCart = () => {
     if (!product.inStock) return;
+    if (qty < 1) return; // ✅ safety check
+
     if (inCart) {
-      setCart(cart.map(c => c.id === productId && c.selectedVariant === selectedVariant ? { ...c, quantity: c.quantity + qty } : c));
+      setCart(cart.map(c =>
+        c.id === productId && c.selectedVariant === selectedVariant
+          ? { ...c, quantity: c.quantity + qty }
+          : c
+      ));
     } else {
       setCart([...cart, { ...product, id: productId, quantity: qty, selectedVariant }]);
     }
+
     showToast(`${product.name} added to cart!`, "success");
+    openCart(); // ✅ cart drawer khud khul jayega — issue #2 fix
   };
 
   const toggleWishlist = () => {
     if (inWishlist) {
-      setWishlist(wishlist.filter(w => (w.id || w._id) !== productId));
+      setWishlist(wishlist.filter(w => w.id !== productId)); // ✅ simplified
+      showToast("Removed from wishlist", "error"); // ✅ pehle missing tha, ab feedback milega
     } else {
       setWishlist([...wishlist, { ...product, id: productId }]);
       showToast("Added to wishlist ♥", "success");
     }
   };
 
-  return (
-    <div className="page-content">
-      <div style={{ padding: "20px 40px 0", maxWidth: 1100, margin: "0 auto" }}>
-        <button onClick={() => navigate(-1)} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", fontSize: 13, fontWeight: 600, padding: 0 }}>← Back</button>
-      </div>
-
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 48, maxWidth: 1100, margin: "24px auto 0", padding: "0 40px" }}>
-        <div style={{ flex: "1 1 400px" }}>
-          <div style={{ aspectRatio: "1/1", borderRadius: 14, overflow: "hidden", background: "var(--blush)", marginBottom: 12 }}>
-            <img src={images[imgIdx] || product.image} alt={product.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={e => { e.target.src = "https://placehold.co/600x600?text=Jewellery"; }} />
-          </div>
-          {images.length > 1 && (
-            <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>
-              {images.map((img, i) => (
-                <img key={i} src={img} alt="" onClick={() => setImgIdx(i)} style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 6, cursor: "pointer", border: i === imgIdx ? "2px solid var(--primary)" : "2px solid transparent" }} onError={e => { e.target.src = "https://placehold.co/64x64?text=?"; }} />
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div style={{ flex: "1 1 380px" }}>
-          <div style={{ fontSize: 11, color: "var(--primary)", fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", marginBottom: 8 }}>{product.category}</div>
-          <h1 style={{ fontFamily: "Playfair Display, serif", fontSize: "clamp(28px,3.5vw,40px)", fontWeight: 400, fontStyle: "italic", color: "var(--text)", marginBottom: 14 }}>{product.name}</h1>
-
-          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
-            <span style={{ fontSize: 26, fontWeight: 700, color: "var(--primary)" }}>{formatPrice(product.price, currency)}</span>
-            {product.originalPrice && <span style={{ textDecoration: "line-through", color: "var(--text-light)", fontSize: 16 }}>{formatPrice(product.originalPrice, currency)}</span>}
-            {discount && <span style={{ background: "var(--blush)", color: "var(--primary)", fontSize: 11, padding: "3px 10px", borderRadius: 20, fontWeight: 700 }}>Save {discount}%</span>}
-          </div>
-
-          <p style={{ color: "var(--text-muted)", lineHeight: 1.85, marginBottom: 22, fontSize: 14 }}>{product.description}</p>
-
-          {product.variants?.length > 0 && (
-            <div style={{ marginBottom: 20 }}>
-              <p style={{ fontWeight: 700, marginBottom: 8, fontSize: 10, letterSpacing: 1.5, textTransform: "uppercase", color: "var(--text-muted)" }}>Finish: <span style={{ color: "var(--primary)" }}>{selectedVariant}</span></p>
-              <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-                {product.variants.map(v => (
-                  <button key={v} onClick={() => setSelectedVariant(v)} style={{ padding: "7px 14px", borderRadius: 3, fontSize: 12, cursor: "pointer", background: selectedVariant === v ? "var(--text)" : "#fff", color: selectedVariant === v ? "#fff" : "var(--text-muted)", border: selectedVariant === v ? "1.5px solid var(--text)" : "1.5px solid var(--border)" }}>{v}</button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div style={{ marginBottom: 22 }}>
-            <p style={{ fontWeight: 700, marginBottom: 8, fontSize: 10, letterSpacing: 1.5, textTransform: "uppercase", color: "var(--text-muted)" }}>Quantity</p>
-            <div style={{ display: "flex", alignItems: "center", border: "1.5px solid var(--border)", borderRadius: 4, width: "fit-content" }}>
-              <button onClick={() => setQty(q => Math.max(1, q - 1))} style={{ width: 36, height: 36, background: "none", border: "none", cursor: "pointer", fontSize: 18 }}>−</button>
-              <span style={{ width: 40, textAlign: "center", fontWeight: 700 }}>{qty}</span>
-              <button onClick={() => setQty(q => q + 1)} style={{ width: 36, height: 36, background: "none", border: "none", cursor: "pointer", fontSize: 18 }}>+</button>
-            </div>
-          </div>
-
-          <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
-            <button onClick={addToCart} disabled={!product.inStock} className="btn-checkout" style={{ flex: 1, opacity: product.inStock ? 1 : 0.5, cursor: product.inStock ? "pointer" : "not-allowed" }}>
-              {!product.inStock ? "Out of Stock" : inCart ? "✓ Add More" : "Add to Cart"}
-            </button>
-            <button onClick={toggleWishlist} style={{ padding: "0 18px", borderRadius: 3, border: "1.5px solid var(--border)", background: inWishlist ? "var(--primary)" : "transparent", color: inWishlist ? "#fff" : "var(--text)", cursor: "pointer", fontSize: 18 }}>
-              {inWishlist ? "❤️" : "🤍"}
-            </button>
-          </div>
+  
 <a
           
             href={`https://wa.me/918690666771?text=Hi! I'm interested in ${encodeURIComponent(product.name)} (${formatPrice(product.price, currency)})`}
@@ -2859,12 +2781,12 @@ function AppInner() {
   const [currency, setCurrency] = useState(CURRENCIES[0]);
   const [viewed, setViewed] = useState([]);
   const userAuth = useUserAuth();
-  const adminAuth = useAdminAuth(); // ✅ yahan top-level pe declare karo, kisi callback ke andar nahi
+  const adminAuth = useAdminAuth();
   const isAdminPage = loc.pathname === "/rfo-panel" || loc.pathname === "/login";
 
   const addViewed = useCallback((product) => {
     setViewed(prev => {
-      const filtered = prev.filter(p => p.id !== product.id); // ✅ normalizeProduct fix ke baad simple .id
+      const filtered = prev.filter(p => p.id !== product.id);
       return [product, ...filtered].slice(0, 10);
     });
   }, []);
@@ -2875,12 +2797,14 @@ function AppInner() {
     setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 3000);
   }, []);
 
+  const openCart = useCallback(() => setCartOpen(true), []); // ✅ single source of truth
+
   useEffect(() => {
     const keys = [];
     const handler = (e) => {
       keys.push(e.key);
       if (keys.length > 3) keys.shift();
-      if (keys.join("") === "rfo") window.location.href = "/login"; // ✅ ab seedha /login pe bhejo, /rfo-panel direct nahi
+      if (keys.join("") === "rfo") window.location.href = "/login";
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
@@ -2890,45 +2814,54 @@ function AppInner() {
 
   return (
     <CurrencyContext.Provider value={{ currency, setCurrency }}>
-      <RecentlyViewedContext.Provider value={{ viewed, addViewed }}>
-        <ToastContext.Provider value={{ showToast }}>
-          {!isAdminPage && <AnnouncementBar />}
-          {!isAdminPage && <Navbar cart={cart} wishlist={wishlist} onCartOpen={() => setCartOpen(true)} user={userAuth.user} />}
-          {!isAdminPage && <CartDrawer cart={cart} setCart={setCart} open={cartOpen} onClose={() => setCartOpen(false)} />}
+      <CartUIContext.Provider value={{ openCart }}> {/* ✅ Issue #2 — cart auto-open ke liye */}
+        <RecentlyViewedContext.Provider value={{ viewed, addViewed }}>
+          <ToastContext.Provider value={{ showToast }}>
 
-          {/* ✅ Sirf EK <Routes> block, saare routes isi ke andar */}
-          <Routes>
-            <Route path="/"           element={<Home     cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
-            <Route path="/shop"       element={<Shop     cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
-            <Route path="/wishlist"   element={<Wishlist wishlist={wishlist} setWishlist={setWishlist} cart={cart} setCart={setCart} />} />
-            <Route path="/account"    element={<CustomerAccount userAuth={userAuth} />} />
-            <Route path="/about"      element={<About />} />
-            <Route path="/contact"    element={<Contact />} />
-            <Route path="/track"      element={<TrackOrderPage />} />
-            <Route path="/terms"      element={<Terms />} />
-            <Route path="/checkout"   element={<Checkout cart={cart} setCart={setCart} />} />
-            <Route path="/product/:id" element={<ProductPage cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
+            {/* ✅ Issue #2 + #3 — announcement bar + navbar ek sticky wrapper mein,
+                taaki dono ek saath top pe chipke rahein */}
+            {!isAdminPage && (
+              <div style={{ position: "sticky", top: 0, zIndex: 1001 }}>
+                <AnnouncementBar />
+                <Navbar cart={cart} wishlist={wishlist} onCartOpen={openCart} user={userAuth.user} />
+              </div>
+            )}
 
-            {/* ✅ Admin routes — duplicate hata diya, sirf ek baar */}
-            <Route path="/login"      element={<Login adminAuth={adminAuth} />} />
-            <Route
-              path="/rfo-panel"
-              element={
-                adminAuth.isAdmin
-                  ? <RFOPanel onLogout={adminAuth.logoutAdmin} />
-                  : <Navigate to="/login" replace />
-              }
-            />
+            {!isAdminPage && <CartDrawer cart={cart} setCart={setCart} open={cartOpen} onClose={() => setCartOpen(false)} />}
 
-            <Route path="*" element={<NotFound />} />
-          </Routes>
+            <Routes>
+              <Route path="/"           element={<Home     cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
+              <Route path="/shop"       element={<Shop     cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
+              <Route path="/wishlist"   element={<Wishlist wishlist={wishlist} setWishlist={setWishlist} cart={cart} setCart={setCart} />} />
+              <Route path="/account"    element={<CustomerAccount userAuth={userAuth} />} />
+              <Route path="/about"      element={<About />} />
+              <Route path="/contact"    element={<Contact />} />
+              <Route path="/track"      element={<TrackOrderPage />} />
+              <Route path="/terms"      element={<Terms />} />
+              <Route path="/checkout"   element={<Checkout cart={cart} setCart={setCart} />} />
+              <Route path="/product/:id" element={<ProductPage cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
 
-          {!isAdminPage && <Footer />}
-          {!isAdminPage && chatOpen && !cartOpen && <Chatbot onClose={() => setChatOpen(false)} />}
-          {!isAdminPage && <WhatsAppFloat onOpenChat={() => setChatOpen(true)} />}
-          <ToastContainer toasts={toasts} />
-        </ToastContext.Provider>
-      </RecentlyViewedContext.Provider>
+              <Route path="/login"      element={<Login adminAuth={adminAuth} />} />
+              <Route
+                path="/rfo-panel"
+                element={
+                  adminAuth.isAdmin
+                    ? <RFOPanel onLogout={adminAuth.logoutAdmin} />
+                    : <Navigate to="/login" replace />
+                }
+              />
+
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+
+            {!isAdminPage && <Footer />}
+            {!isAdminPage && chatOpen && !cartOpen && <Chatbot onClose={() => setChatOpen(false)} />}
+            {!isAdminPage && <WhatsAppFloat onOpenChat={() => setChatOpen(true)} />}
+            <ToastContainer toasts={toasts} />
+
+          </ToastContext.Provider>
+        </RecentlyViewedContext.Provider>
+      </CartUIContext.Provider>
     </CurrencyContext.Provider>
   );
 }
