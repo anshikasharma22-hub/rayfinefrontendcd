@@ -1,4 +1,4 @@
-import React, { useState, useContext } from "react";
+import React, { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useCurrency } from "./App";
 
@@ -15,18 +15,29 @@ function loadRazorpayScript() {
   });
 }
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PINCODE_REGEX = /^[1-9][0-9]{5}$/;
+
 function Checkout({ cart, setCart }) {
   const navigate = useNavigate();
   const { currency } = useCurrency();
-  const [customer, setCustomer] = useState({ name: "", address: "", phone: "", email: "" });
+  const [customer, setCustomer] = useState({
+    name: "",
+    address: "",
+    city: "",
+    state: "",
+    pincode: "",
+    addressType: "Home",
+    phone: "",
+    email: "",
+    orderNotes: "",
+  });
   const [giftWrap, setGiftWrap] = useState(false);
   const [giftNote, setGiftNote] = useState("");
-  const [coupon, setCoupon] = useState("");
-  const [discount, setDiscount] = useState(0);
-  const [couponMsg, setCouponMsg] = useState("");
   const [loading, setLoading] = useState(false);
   const [orderPlaced, setOrderPlaced] = useState(false);
   const [paymentError, setPaymentError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
 
   const GIFT_WRAP_PRICE = 99;
 
@@ -39,17 +50,40 @@ function Checkout({ cart, setCart }) {
   const subtotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
   const savings = cart.reduce((s, i) => s + ((i.originalPrice || i.price) - i.price) * i.quantity, 0);
   const giftCost = giftWrap ? GIFT_WRAP_PRICE : 0;
-  const total = subtotal + giftCost - discount;
+  const total = subtotal + giftCost;
 
-  const applyCoupon = () => {
-    if (coupon.toUpperCase() === "GIFT15") {
-      const d = Math.round(subtotal * 0.15);
-      setDiscount(d);
-      setCouponMsg(`✓ GIFT15 applied! You save ${formatPrice(d)}`);
-    } else {
-      setDiscount(0);
-      setCouponMsg("✕ Invalid coupon code");
+  const updateField = (field, value) => {
+    setCustomer(prev => ({ ...prev, [field]: value }));
+    if (fieldErrors[field]) {
+      setFieldErrors(prev => {
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
     }
+  };
+
+  const handlePhoneChange = (e) => {
+    const digitsOnly = e.target.value.replace(/\D/g, "").slice(0, 10);
+    updateField("phone", digitsOnly);
+  };
+
+  const handlePincodeChange = (e) => {
+    const digitsOnly = e.target.value.replace(/\D/g, "").slice(0, 6);
+    updateField("pincode", digitsOnly);
+  };
+
+  const validate = () => {
+    const errors = {};
+    if (!customer.name.trim()) errors.name = "Name is required";
+    if (!customer.phone.trim() || customer.phone.length !== 10) errors.phone = "Enter a valid 10-digit phone number";
+    if (customer.email.trim() && !EMAIL_REGEX.test(customer.email.trim())) errors.email = "Enter a valid email address";
+    if (!customer.address.trim()) errors.address = "Delivery address is required";
+    if (!customer.city.trim()) errors.city = "City is required";
+    if (!customer.state.trim()) errors.state = "State is required";
+    if (!customer.pincode.trim() || !PINCODE_REGEX.test(customer.pincode.trim())) errors.pincode = "Enter a valid 6-digit pincode";
+    setFieldErrors(errors);
+    return Object.keys(errors).length === 0;
   };
 
   const finalizeOrder = () => {
@@ -65,12 +99,8 @@ function Checkout({ cart, setCart }) {
   const placeOrder = async () => {
     setPaymentError("");
 
-    if (!customer.name.trim() || !customer.phone.trim()) {
-      alert("Please enter Name & Phone Number");
-      return;
-    }
-    if (customer.phone.length < 10) {
-      alert("Enter valid phone number");
+    if (!validate()) {
+      setPaymentError("Please fix the highlighted fields before continuing.");
       return;
     }
 
@@ -91,6 +121,13 @@ function Checkout({ cart, setCart }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ amount: total }),
       });
+
+      if (!orderRes.ok) {
+        setLoading(false);
+        setPaymentError("Could not reach the payment server. Please try again.");
+        return;
+      }
+
       const orderData = await orderRes.json();
 
       if (!orderData.success) {
@@ -112,6 +149,13 @@ function Checkout({ cart, setCart }) {
           email: customer.email,
           contact: customer.phone,
         },
+        notes: {
+          address: `${customer.address}, ${customer.city}, ${customer.state} - ${customer.pincode}`,
+          addressType: customer.addressType,
+          giftWrap: giftWrap ? "Yes" : "No",
+          giftNote: giftWrap ? giftNote : "",
+          orderNotes: customer.orderNotes,
+        },
         theme: { color: "#C4607A" },
         handler: async function (response) {
           // 4. Verify payment on backend
@@ -125,6 +169,13 @@ function Checkout({ cart, setCart }) {
                 razorpay_signature: response.razorpay_signature,
               }),
             });
+
+            if (!verifyRes.ok) {
+              setLoading(false);
+              setPaymentError("Payment verification failed. Please contact support.");
+              return;
+            }
+
             const verifyData = await verifyRes.json();
 
             setLoading(false);
@@ -159,10 +210,42 @@ function Checkout({ cart, setCart }) {
     }
   };
 
+  const inputStyle = (field) => ({
+    padding: "13px 16px",
+    borderRadius: "6px",
+    border: `1.5px solid ${fieldErrors[field] ? "#c0392b" : "var(--border)"}`,
+    fontSize: "14px",
+    fontFamily: "inherit",
+    outline: "none",
+    background: "#fff",
+    color: "var(--text)",
+    boxSizing: "border-box",
+    width: "100%",
+    transition: "border-color 0.2s ease, box-shadow 0.2s ease",
+  });
+
+  const focusHandlers = (field) => ({
+    onFocus: e => {
+      e.target.style.borderColor = "var(--primary)";
+      e.target.style.boxShadow = "0 0 0 3px rgba(196,96,122,0.12)";
+    },
+    onBlur: e => {
+      e.target.style.borderColor = fieldErrors[field] ? "#c0392b" : "var(--border)";
+      e.target.style.boxShadow = "none";
+    },
+  });
+
+  const ErrorText = ({ field }) =>
+    fieldErrors[field] ? (
+      <p style={{ fontSize: "11px", color: "#c0392b", marginTop: "-10px", fontWeight: 600, animation: "fadeSlideIn 0.2s ease" }}>
+        {fieldErrors[field]}
+      </p>
+    ) : null;
+
   if (cart.length === 0 && !orderPlaced) {
     return (
       <div className="page-content" style={{ minHeight: "60vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <div style={{ textAlign: "center" }}>
+        <div style={{ textAlign: "center", animation: "fadeSlideIn 0.4s ease" }}>
           <div style={{ fontSize: "64px", marginBottom: "20px" }}>🛒</div>
           <h2 style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "32px", color: "var(--text)", marginBottom: "12px" }}>Your cart is empty</h2>
           <p style={{ color: "var(--text-muted)", marginBottom: "28px" }}>Add items to proceed with checkout</p>
@@ -175,7 +258,7 @@ function Checkout({ cart, setCart }) {
   if (orderPlaced) {
     return (
       <div className="page-content" style={{ minHeight: "60vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "60px 20px" }}>
-        <div style={{ textAlign: "center", maxWidth: "500px" }}>
+        <div style={{ textAlign: "center", maxWidth: "500px", animation: "fadeSlideIn 0.4s ease" }}>
           <div style={{ fontSize: "80px", marginBottom: "20px", animation: "bounce 0.6s ease" }}>✨</div>
           <h2 style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "36px", color: "var(--primary)", marginBottom: "12px" }}>Order Confirmed!</h2>
           <p style={{ fontSize: "16px", color: "var(--text-muted)", lineHeight: "1.8", marginBottom: "24px" }}>
@@ -200,49 +283,130 @@ function Checkout({ cart, setCart }) {
 
       <div style={{ maxWidth: "1200px", margin: "0 auto", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "40px", padding: "60px 40px 100px", alignItems: "start" }}>
         {/* LEFT: FORM */}
-        <div>
+        <div style={{ animation: "fadeSlideIn 0.35s ease" }}>
           <h2 style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "28px", color: "var(--primary)", marginBottom: "28px" }}>Delivery Information</h2>
 
           <div style={{ display: "flex", flexDirection: "column", gap: "16px", marginBottom: "28px" }}>
-            <input
-              placeholder="Full Name *"
-              value={customer.name}
-              onChange={e => setCustomer({ ...customer, name: e.target.value })}
-              style={{ padding: "13px 16px", borderRadius: "6px", border: "1.5px solid var(--border)", fontSize: "14px", fontFamily: "inherit", outline: "none", background: "#fff", color: "var(--text)", boxSizing: "border-box" }}
-              onFocus={e => e.target.style.borderColor = "var(--primary)"}
-              onBlur={e => e.target.style.borderColor = "var(--border)"}
-            />
-            <input
-              placeholder="Email"
-              type="email"
-              value={customer.email}
-              onChange={e => setCustomer({ ...customer, email: e.target.value })}
-              style={{ padding: "13px 16px", borderRadius: "6px", border: "1.5px solid var(--border)", fontSize: "14px", fontFamily: "inherit", outline: "none", background: "#fff", color: "var(--text)", boxSizing: "border-box" }}
-              onFocus={e => e.target.style.borderColor = "var(--primary)"}
-              onBlur={e => e.target.style.borderColor = "var(--border)"}
-            />
-            <input
-              placeholder="Phone Number *"
-              value={customer.phone}
-              onChange={e => setCustomer({ ...customer, phone: e.target.value })}
-              maxLength={10}
-              style={{ padding: "13px 16px", borderRadius: "6px", border: "1.5px solid var(--border)", fontSize: "14px", fontFamily: "inherit", outline: "none", background: "#fff", color: "var(--text)", boxSizing: "border-box" }}
-              onFocus={e => e.target.style.borderColor = "var(--primary)"}
-              onBlur={e => e.target.style.borderColor = "var(--border)"}
-            />
+            <div>
+              <input
+                placeholder="Full Name *"
+                value={customer.name}
+                onChange={e => updateField("name", e.target.value)}
+                style={inputStyle("name")}
+                {...focusHandlers("name")}
+              />
+              <ErrorText field="name" />
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+              <div>
+                <input
+                  placeholder="Email"
+                  type="email"
+                  value={customer.email}
+                  onChange={e => updateField("email", e.target.value)}
+                  style={inputStyle("email")}
+                  {...focusHandlers("email")}
+                />
+                <ErrorText field="email" />
+              </div>
+              <div>
+                <input
+                  placeholder="Phone Number *"
+                  value={customer.phone}
+                  onChange={handlePhoneChange}
+                  inputMode="numeric"
+                  maxLength={10}
+                  style={inputStyle("phone")}
+                  {...focusHandlers("phone")}
+                />
+                <ErrorText field="phone" />
+              </div>
+            </div>
+
+            <div>
+              <textarea
+                placeholder="Delivery Address (House No, Street, Landmark) *"
+                value={customer.address}
+                onChange={e => updateField("address", e.target.value)}
+                rows={3}
+                style={{ ...inputStyle("address"), resize: "vertical" }}
+                {...focusHandlers("address")}
+              />
+              <ErrorText field="address" />
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "12px" }}>
+              <div>
+                <input
+                  placeholder="City *"
+                  value={customer.city}
+                  onChange={e => updateField("city", e.target.value)}
+                  style={inputStyle("city")}
+                  {...focusHandlers("city")}
+                />
+                <ErrorText field="city" />
+              </div>
+              <div>
+                <input
+                  placeholder="State *"
+                  value={customer.state}
+                  onChange={e => updateField("state", e.target.value)}
+                  style={inputStyle("state")}
+                  {...focusHandlers("state")}
+                />
+                <ErrorText field="state" />
+              </div>
+              <div>
+                <input
+                  placeholder="Pincode *"
+                  value={customer.pincode}
+                  onChange={handlePincodeChange}
+                  inputMode="numeric"
+                  maxLength={6}
+                  style={inputStyle("pincode")}
+                  {...focusHandlers("pincode")}
+                />
+                <ErrorText field="pincode" />
+              </div>
+            </div>
+
+            {/* Address type */}
+            <div style={{ display: "flex", gap: "10px" }}>
+              {["Home", "Work", "Other"].map(type => (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => updateField("addressType", type)}
+                  style={{
+                    padding: "9px 18px",
+                    borderRadius: "20px",
+                    border: `1.5px solid ${customer.addressType === type ? "var(--primary)" : "var(--border)"}`,
+                    background: customer.addressType === type ? "var(--primary)" : "#fff",
+                    color: customer.addressType === type ? "#fff" : "var(--text)",
+                    fontSize: "12px",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    transition: "all 0.2s ease",
+                  }}
+                >
+                  {type}
+                </button>
+              ))}
+            </div>
+
             <textarea
-              placeholder="Delivery Address"
-              value={customer.address}
-              onChange={e => setCustomer({ ...customer, address: e.target.value })}
-              rows={4}
-              style={{ padding: "13px 16px", borderRadius: "6px", border: "1.5px solid var(--border)", fontSize: "14px", fontFamily: "inherit", outline: "none", background: "#fff", color: "var(--text)", boxSizing: "border-box", resize: "vertical" }}
-              onFocus={e => e.target.style.borderColor = "var(--primary)"}
-              onBlur={e => e.target.style.borderColor = "var(--border)"}
+              placeholder="Order Notes (optional) — e.g. delivery instructions"
+              value={customer.orderNotes}
+              onChange={e => updateField("orderNotes", e.target.value)}
+              rows={2}
+              style={{ ...inputStyle("orderNotes"), resize: "vertical" }}
+              {...focusHandlers("orderNotes")}
             />
           </div>
 
           {/* Gift Wrap */}
-          <div style={{ background: "var(--cream)", padding: "20px", borderRadius: "12px", border: "1px solid var(--border-light)", marginBottom: "28px" }}>
+          <div style={{ background: "var(--cream)", padding: "20px", borderRadius: "12px", border: "1px solid var(--border-light)", marginBottom: "28px", transition: "box-shadow 0.2s ease" }}>
             <label style={{ display: "flex", alignItems: "flex-start", gap: "12px", cursor: "pointer" }}>
               <input
                 type="checkbox"
@@ -261,29 +425,9 @@ function Checkout({ cart, setCart }) {
                 value={giftNote}
                 onChange={e => setGiftNote(e.target.value)}
                 rows={2}
-                style={{ width: "100%", marginTop: "12px", padding: "10px 12px", borderRadius: "6px", border: "1.5px solid var(--border)", fontSize: "13px", fontFamily: "inherit", outline: "none", resize: "vertical", boxSizing: "border-box", color: "var(--text)" }}
+                style={{ width: "100%", marginTop: "12px", padding: "10px 12px", borderRadius: "6px", border: "1.5px solid var(--border)", fontSize: "13px", fontFamily: "inherit", outline: "none", resize: "vertical", boxSizing: "border-box", color: "var(--text)", animation: "fadeSlideIn 0.2s ease" }}
               />
             )}
-          </div>
-
-          {/* Coupon */}
-          <div style={{ marginBottom: "28px" }}>
-            <p style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "1.5px", textTransform: "uppercase", color: "var(--text-muted)", marginBottom: "10px" }}>Have a Coupon?</p>
-            <div style={{ display: "flex", gap: "8px" }}>
-              <input
-                placeholder="Enter code (try GIFT15)"
-                value={coupon}
-                onChange={e => { setCoupon(e.target.value); setCouponMsg(""); }}
-                style={{ flex: 1, padding: "11px 14px", borderRadius: "6px", fontSize: "13px", border: "1.5px solid var(--border)", outline: "none", fontFamily: "inherit", background: "#fff", color: "var(--text)" }}
-              />
-              <button
-                onClick={applyCoupon}
-                style={{ padding: "11px 18px", background: "var(--primary)", color: "#fff", border: "none", borderRadius: "6px", fontSize: "12px", fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}
-              >
-                Apply
-              </button>
-            </div>
-            {couponMsg && <p style={{ fontSize: "12px", marginTop: "8px", color: discount > 0 ? "#27ae60" : "#c0392b", fontWeight: 600 }}>{couponMsg}</p>}
           </div>
 
           {/* Trust Icons */}
@@ -298,8 +442,8 @@ function Checkout({ cart, setCart }) {
         </div>
 
         {/* RIGHT: ORDER SUMMARY */}
-        <div style={{ position: "sticky", top: "100px" }}>
-          <div style={{ background: "#fff", border: "1.5px solid var(--border-light)", borderRadius: "14px", padding: "32px", boxShadow: "0 4px 20px rgba(44,36,24,0.08)" }}>
+        <div style={{ position: "sticky", top: "100px", animation: "fadeSlideIn 0.45s ease" }}>
+          <div style={{ background: "#fff", border: "1.5px solid var(--border-light)", borderRadius: "14px", padding: "32px", boxShadow: "0 4px 20px rgba(44,36,24,0.08)", transition: "box-shadow 0.3s ease" }}>
             <h3 style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "24px", color: "var(--primary)", marginBottom: "24px" }}>Order Summary</h3>
 
             {/* Items */}
@@ -330,12 +474,6 @@ function Checkout({ cart, setCart }) {
                   <span>-{formatPrice(savings)}</span>
                 </div>
               )}
-              {discount > 0 && (
-                <div style={{ display: "flex", justifyContent: "space-between", color: "#27ae60", fontWeight: 700 }}>
-                  <span>Coupon Discount</span>
-                  <span>-{formatPrice(discount)}</span>
-                </div>
-              )}
               {giftWrap && (
                 <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-muted)" }}>
                   <span>🎁 Gift Wrapping</span>
@@ -351,7 +489,7 @@ function Checkout({ cart, setCart }) {
             </div>
 
             {paymentError && (
-              <p style={{ fontSize: "12px", color: "#c0392b", fontWeight: 600, marginBottom: "16px", textAlign: "center" }}>
+              <p style={{ fontSize: "12px", color: "#c0392b", fontWeight: 600, marginBottom: "16px", textAlign: "center", animation: "fadeSlideIn 0.2s ease" }}>
                 {paymentError}
               </p>
             )}
@@ -360,8 +498,41 @@ function Checkout({ cart, setCart }) {
             <button
               onClick={placeOrder}
               disabled={loading}
-              style={{ width: "100%", padding: "16px", background: loading ? "#c4a98a" : "var(--text)", color: "#fff", border: "none", borderRadius: "6px", fontSize: "13px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase", cursor: loading ? "not-allowed" : "pointer", marginBottom: "12px", transition: "background 0.3s" }}
+              style={{
+                width: "100%",
+                padding: "16px",
+                background: loading ? "#c4a98a" : "var(--text)",
+                color: "#fff",
+                border: "none",
+                borderRadius: "6px",
+                fontSize: "13px",
+                fontWeight: 700,
+                letterSpacing: "2px",
+                textTransform: "uppercase",
+                cursor: loading ? "not-allowed" : "pointer",
+                marginBottom: "12px",
+                transition: "background 0.25s ease, transform 0.15s ease",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "10px",
+              }}
+              onMouseEnter={e => { if (!loading) e.currentTarget.style.transform = "translateY(-2px)"; }}
+              onMouseLeave={e => { e.currentTarget.style.transform = "translateY(0)"; }}
             >
+              {loading && (
+                <span
+                  style={{
+                    width: "14px",
+                    height: "14px",
+                    border: "2px solid rgba(255,255,255,0.4)",
+                    borderTopColor: "#fff",
+                    borderRadius: "50%",
+                    display: "inline-block",
+                    animation: "spin 0.7s linear infinite",
+                  }}
+                />
+              )}
               {loading ? "Processing..." : "Pay & Place Order →"}
             </button>
 
@@ -386,9 +557,18 @@ function Checkout({ cart, setCart }) {
           0%, 100% { transform: scale(1); }
           50% { transform: scale(1.1); }
         }
+        @keyframes fadeSlideIn {
+          from { opacity: 0; transform: translateY(8px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes spin {
+          to { transform: rotate(360deg); }
+        }
       `}</style>
     </div>
   );
 }
 
 export default Checkout;
+
+      
