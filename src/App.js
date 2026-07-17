@@ -59,7 +59,7 @@ const ANNOUNCEMENT_MESSAGES = [
   "✨ Free Delivery on All Orders",
   "💎 Handcrafted in Jaipur, India",
   "🌍 Worldwide Shipping Available",
-  "🎁 Use Code GIFT15 for 15% Off",
+  
   "🔄 Easy Exchanges",
 ];
 
@@ -92,6 +92,7 @@ const OCCASIONS = [
   { name: "Vacation Ready", key: "vacation",    emoji: "🌴", img: "https://rayfinesite-3.onrender.com/images/vacation.jpg",    path: "/shop?occasion=Vacation" },
   { name: "Bridal",         key: "bridal",      emoji: "💍", img: "https://rayfinesite-3.onrender.com/images/1000128664.jpg",  path: "/shop?occasion=Bridal" },
   { name: "Everyday",       key: "everyday",    emoji: "☀️", img: "https://rayfinesite-3.onrender.com/images/bracelet.jpg",    path: "/shop?occasion=Everyday" },
+ { name: "Deity",       key: "deity",    emoji: "🛕", img: "https://rayfinesite-3.onrender.com/images/deity.jpg",    path: "/shop?occasion=Deity" },
 ];
 const CATEGORIES = [
   { name: "Earrings",        img: "https://rayfinesite-3.onrender.com/images/1000128648.jpg", path: "/shop?cat=Earring" },
