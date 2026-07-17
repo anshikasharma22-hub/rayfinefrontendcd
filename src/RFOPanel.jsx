@@ -98,7 +98,7 @@ function formatINR(n) {
 }
 
 const CATEGORIES = ["Earring", "Necklace", "Anklet", "Gemstone Charm", "Bangles", "Bracelet", "Pendants", "Ring"];
-const OCCASIONS = ["Festive", "Gifting", "Bridal", "Everyday", "Vacation", "Party", "Traditional"];
+const OCCASIONS = ["Festive", "Gifting", "Bridal", "Everyday", "Vacation", "Party", "Traditional","Deity"];
 
 const CAT_COLORS = {
   Earring: "#d4a574", Necklace: "#b07a5a", Bangles: "#c4956a", Bracelet: "#8fac88",
@@ -136,6 +136,7 @@ const TAG_TO_OCCASION = {
   everyday: "Everyday", daily_wear: "Everyday", office: "Everyday",
   vacation: "Vacation", travel: "Vacation", boho: "Vacation",
   traditional: "Traditional", ethnic: "Traditional", saree: "Traditional",
+  deity:"Deity",
 };
 
 const BESTSELLER_TAGS = ["bestseller", "best_seller", "popular", "top_seller", "most_loved"];
