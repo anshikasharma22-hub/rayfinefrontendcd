@@ -105,12 +105,13 @@ const CAT_COLORS = {
   Ring: "#9b8bb5", Anklet: "#7fb3c8", Pendants: "#c47a8a", "Gemstone Charm": "#6bb5a0",
 };
 
-// ── NEW: Added tracking to NAV ────────────────
+// ── NAV ────────────────────────────────────────
 const NAV = [
   { id: "dashboard", icon: "◈", label: "Dashboard" },
   { id: "products", icon: "✦", label: "Products" },
   { id: "add", icon: "＋", label: "Add Product" },
   { id: "bulk", icon: "⊞", label: "Bulk Upload" },
+  { id: "coupons", icon: "🏷", label: "Coupons" },
   { id: "occasions", icon: "✿", label: "Shop by Occasion" },
   { id: "categories", icon: "◉", label: "Shop by Category" },
   { id: "orders", icon: "◻", label: "Orders" },
@@ -244,7 +245,7 @@ function Toast({ msg, type, onDone }) {
   );
 }
 
-// ── ORDER TRACKING PAGE (NEW) ─────────────────
+// ── ORDER TRACKING PAGE ────────────────────────
 function OrderTrackingPage({ showToast }) {
   const [orderId, setOrderId] = useState("");
   const [phone, setPhone] = useState("");
@@ -254,8 +255,7 @@ function OrderTrackingPage({ showToast }) {
   const [loadingOrders, setLoadingOrders] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
   const [trackingMode, setTrackingMode] = useState("search"); // "search" or "track"
-  
-  // Tracking form state
+
   const [trackingForm, setTrackingForm] = useState({
     orderId: "",
     courierName: "",
@@ -312,7 +312,6 @@ function OrderTrackingPage({ showToast }) {
     }
   };
 
-  // ✅ NEW: Add tracking info aur notification bhejo
   const addTrackingInfo = async () => {
     if (!trackingForm.orderId.trim()) {
       showToast("Order ID required", "error");
@@ -328,7 +327,6 @@ function OrderTrackingPage({ showToast }) {
     }
 
     try {
-      // Update Supabase
       await supabaseQuery(
         `orders?id=eq.${trackingForm.orderId}`,
         "PATCH",
@@ -339,7 +337,6 @@ function OrderTrackingPage({ showToast }) {
         }
       );
 
-      // Send email notification (if enabled)
       if (trackingForm.notifyCustomer) {
         const order = orders.find(o => o.id === trackingForm.orderId);
         if (order && order.customer_email) {
@@ -358,7 +355,6 @@ function OrderTrackingPage({ showToast }) {
         }
       }
 
-      // Also send to admin
       await fetch("https://rayfinesite-3.onrender.com/api/send-admin-notification", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -405,7 +401,6 @@ function OrderTrackingPage({ showToast }) {
     <div style={{ animation: "fadeIn .3s ease" }}>
       <style>{`@keyframes fadeIn{from{opacity:0}to{opacity:1}}`}</style>
 
-      {/* Tab buttons */}
       <div style={{ display: "flex", gap: 10, marginBottom: 20 }}>
         <button onClick={() => setTrackingMode("search")}
           style={{ padding: "10px 18px", borderRadius: 8, border: "none", background: trackingMode === "search" ? "linear-gradient(135deg,#d4a574,#b07a5a)" : "#f0ebe5", color: trackingMode === "search" ? "#fff" : "#8a7a6e", cursor: "pointer", fontFamily: "inherit", fontWeight: 600, fontSize: 12 }}>
@@ -419,7 +414,6 @@ function OrderTrackingPage({ showToast }) {
 
       {trackingMode === "search" && (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 20 }}>
-          {/* Search Panel */}
           <div style={{ background: "#fff", border: "1px solid #ede8e3", borderRadius: 14, padding: "24px" }}>
             <h3 style={{ fontFamily: "'Playfair Display',serif", fontSize: 18, fontWeight: 400, color: "#2d2018", marginBottom: 4 }}>Track an Order</h3>
             <p style={{ fontSize: 12, color: "#b8a898", marginBottom: 16 }}>Search by Order ID or phone number</p>
@@ -463,7 +457,6 @@ function OrderTrackingPage({ showToast }) {
                     </span>
                   </div>
 
-                  {/* Timeline */}
                   {order.status !== "cancelled" ? (
                     <div style={{ position: "relative", paddingLeft: 28 }}>
                       <div style={{ position: "absolute", left: 11, top: 8, bottom: 8, width: 2, background: "#e8e0d8", borderRadius: 2 }} />
@@ -487,7 +480,6 @@ function OrderTrackingPage({ showToast }) {
                     <p style={{ fontSize: 12, color: "#c44a4a", fontWeight: 600, textAlign: "center", padding: "8px 0" }}>✕ This order was cancelled</p>
                   )}
 
-                  {/* Tracking Info Display */}
                   {order.courier_name && (
                     <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid #e8e0d8", background: "#f9f6f2", borderRadius: 8, padding: "10px 12px" }}>
                       <p style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", marginBottom: 6 }}>📦 TRACKING INFO</p>
@@ -497,7 +489,6 @@ function OrderTrackingPage({ showToast }) {
                     </div>
                   )}
 
-                  {/* Admin: update status */}
                   <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid #e8e0d8", display: "flex", alignItems: "center", gap: 8 }}>
                     <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", whiteSpace: "nowrap" }}>Update status:</label>
                     <select value={order.status} onChange={e => updateStatus(order.id, e.target.value)}
@@ -512,7 +503,6 @@ function OrderTrackingPage({ showToast }) {
             })}
           </div>
 
-          {/* All Shipments Overview */}
           <div style={{ background: "#fff", border: "1px solid #ede8e3", borderRadius: 14, padding: "24px" }}>
             <h3 style={{ fontFamily: "'Playfair Display',serif", fontSize: 18, fontWeight: 400, color: "#2d2018", marginBottom: 4 }}>All Shipments</h3>
             <div style={{ display: "flex", gap: 6, marginBottom: 14, flexWrap: "wrap" }}>
@@ -571,7 +561,6 @@ function OrderTrackingPage({ showToast }) {
         </div>
       )}
 
-      {/* ✅ NEW: ADD TRACKING INFO SECTION */}
       {trackingMode === "track" && (
         <div style={{ maxWidth: 600, margin: "0 auto" }}>
           <div style={{ background: "#fff", border: "1px solid #ede8e3", borderRadius: 14, padding: "28px" }}>
@@ -654,8 +643,7 @@ function OrderTrackingPage({ showToast }) {
   );
 }
 
-
-// ── SHOP BY OCCASION PAGE (NEW) ───────────────
+// ── SHOP BY OCCASION PAGE ──────────────────────
 function OccasionManagerPage({ showToast }) {
   const OCCASION_DATA = [
     { key: "Festive", emoji: "🎉", img: "https://rayfinesite-3.onrender.com/images/festive.jpg", path: "/shop?occasion=Festive" },
@@ -728,7 +716,7 @@ function OccasionManagerPage({ showToast }) {
   );
 }
 
-// ── SHOP BY CATEGORY PAGE (NEW) ───────────────
+// ── SHOP BY CATEGORY PAGE ──────────────────────
 function CategoryManagerPage({ showToast }) {
   const CAT_DATA = [
     { key: "Earrings", img: "https://rayfinesite-3.onrender.com/images/1000128648.jpg", path: "/shop?cat=Earring" },
@@ -790,6 +778,138 @@ function CategoryManagerPage({ showToast }) {
             </div>
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+// ── COUPONS PAGE (NEW) ─────────────────────────
+// Needs a `coupons` table in Supabase. Run this once in the Supabase SQL editor:
+//
+// create table if not exists coupons (
+//   id bigint generated always as identity primary key,
+//   code text unique not null,
+//   discount_type text not null default 'percent',
+//   discount_value numeric not null,
+//   active boolean not null default true,
+//   created_at timestamptz not null default now()
+// );
+function CouponsPage({ showToast }) {
+  const [coupons, setCoupons] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [form, setForm] = useState({ code: "", discount_type: "percent", discount_value: "" });
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    supabaseQuery("coupons?select=*&order=created_at.desc")
+      .then(data => { setCoupons(Array.isArray(data) ? data : []); setLoading(false); })
+      .catch(() => { setCoupons([]); setLoading(false); });
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const createCoupon = async () => {
+    if (!form.code.trim()) { showToast("Coupon code required", "error"); return; }
+    if (!form.discount_value || Number(form.discount_value) <= 0) { showToast("Enter a valid discount value", "error"); return; }
+    setSaving(true);
+    try {
+      await supabaseQuery("coupons", "POST", [{
+        code: form.code.trim().toUpperCase(),
+        discount_type: form.discount_type,
+        discount_value: Number(form.discount_value),
+        active: true,
+      }]);
+      showToast("✓ Coupon created!");
+      setForm({ code: "", discount_type: "percent", discount_value: "" });
+      load();
+    } catch (err) {
+      showToast("Failed: " + err.message, "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleActive = async (c) => {
+    try {
+      await supabaseQuery(`coupons?id=eq.${c.id}`, "PATCH", { active: !c.active });
+      setCoupons(prev => prev.map(x => x.id === c.id ? { ...x, active: !x.active } : x));
+      showToast(c.active ? "Coupon disabled" : "Coupon enabled");
+    } catch (err) {
+      showToast("Update failed: " + err.message, "error");
+    }
+  };
+
+  const del = async (id) => {
+    if (!window.confirm("Delete this coupon?")) return;
+    try {
+      await supabaseQuery(`coupons?id=eq.${id}`, "DELETE");
+      setCoupons(prev => prev.filter(c => c.id !== id));
+      showToast("Coupon deleted");
+    } catch (err) {
+      showToast("Delete failed: " + err.message, "error");
+    }
+  };
+
+  const inp = { padding: "11px 14px", borderRadius: 10, border: "1.5px solid #e8e0d8", fontSize: 13, fontFamily: "inherit", background: "#faf7f4", color: "#2d2018", width: "100%", boxSizing: "border-box" };
+
+  return (
+    <div style={{ animation: "fadeIn .3s ease" }}>
+      <div className="am-card" style={{ maxWidth: 500, marginBottom: 20 }}>
+        <h3 style={{ fontFamily: "'Playfair Display',serif", fontSize: 18, fontWeight: 400, color: "#2d2018", marginBottom: 16 }}>Create Coupon</h3>
+        <div style={{ marginBottom: 12 }}>
+          <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 5 }}>Coupon Code</label>
+          <input style={inp} placeholder="e.g. FESTIVE20" value={form.code} onChange={e => setForm({ ...form, code: e.target.value.toUpperCase() })} />
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 16 }}>
+          <div>
+            <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 5 }}>Discount Type</label>
+            <select style={inp} value={form.discount_type} onChange={e => setForm({ ...form, discount_type: e.target.value })}>
+              <option value="percent">% Percentage</option>
+              <option value="flat">₹ Flat Amount</option>
+            </select>
+          </div>
+          <div>
+            <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 5 }}>
+              {form.discount_type === "percent" ? "Discount %" : "Discount ₹"}
+            </label>
+            <input style={inp} type="number" placeholder={form.discount_type === "percent" ? "e.g. 20" : "e.g. 200"} value={form.discount_value} onChange={e => setForm({ ...form, discount_value: e.target.value })} />
+          </div>
+        </div>
+        <button onClick={createCoupon} disabled={saving} className="am-btn-pri" style={{ width: "100%", padding: "13px", borderRadius: 10, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 600, letterSpacing: "0.8px", fontFamily: "inherit" }}>
+          {saving ? "Creating…" : "＋ Create Coupon"}
+        </button>
+      </div>
+
+      <div className="am-card table-wrap" style={{ padding: 0, overflow: "hidden" }}>
+        {loading ? <p style={{ padding: 40, textAlign: "center", color: "#c8b8a8", fontStyle: "italic" }}>Loading coupons…</p> : (
+          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <thead><tr style={{ background: "#faf7f4" }}>
+              {["Code", "Type", "Value", "Status", ""].map(h => (
+                <th key={h} style={{ fontSize: 10, color: "#c8b8a8", fontWeight: 700, textAlign: "left", padding: "10px 14px", borderBottom: "1px solid #ede8e3", textTransform: "uppercase", letterSpacing: "0.8px" }}>{h}</th>
+              ))}
+            </tr></thead>
+            <tbody>
+              {coupons.length === 0 ? (
+                <tr><td colSpan={5} style={{ textAlign: "center", padding: 30, color: "#c8b8a8" }}>No coupons yet.</td></tr>
+              ) : coupons.map(c => (
+                <tr key={c.id} className="am-tr" style={{ borderBottom: "1px solid #f5f0ea" }}>
+                  <td style={{ padding: "10px 14px", fontWeight: 700, color: "#b07a5a", letterSpacing: "0.5px" }}>{c.code}</td>
+                  <td style={{ padding: "10px 14px", fontSize: 12, color: "#5a4a3e" }}>{c.discount_type === "percent" ? "Percentage" : "Flat"}</td>
+                  <td style={{ padding: "10px 14px", fontSize: 13, fontWeight: 600, color: "#2d2018" }}>{c.discount_type === "percent" ? `${c.discount_value}%` : formatINR(c.discount_value)}</td>
+                  <td style={{ padding: "10px 14px" }}>
+                    <button onClick={() => toggleActive(c)} style={{ fontSize: 10, fontWeight: 700, padding: "4px 10px", borderRadius: 20, border: "none", cursor: "pointer", background: c.active ? "#e8f5e8" : "#fde8e8", color: c.active ? "#4a8f4a" : "#c44a4a" }}>
+                      {c.active ? "Active" : "Inactive"}
+                    </button>
+                  </td>
+                  <td style={{ padding: "10px 14px" }}>
+                    <button onClick={() => del(c.id)} style={{ padding: "5px 10px", border: "1px solid #e8d8d8", borderRadius: 6, background: "none", cursor: "pointer", fontSize: 11, color: "#c44a4a", fontFamily: "inherit" }}>🗑</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </div>
   );
@@ -900,7 +1020,6 @@ export default function RFOAdmin() {
         }
       `}</style>
 
-      {/* Mobile bottom nav */}
       <nav className="mobile-nav" style={{ display: "none", position: "fixed", bottom: 0, left: 0, right: 0, background: "#fff", borderTop: "1px solid #ede8e3", zIndex: 1000, padding: "6px 0 env(safe-area-inset-bottom)", justifyContent: "space-around", overflowX: "auto" }}>
         {NAV.map(n => (
           <button key={n.id} onClick={() => setPage(n.id)} style={{ background: "none", border: "none", display: "flex", flexDirection: "column", alignItems: "center", gap: 2, padding: "4px 6px", cursor: "pointer", color: page === n.id ? "#b07a5a" : "#b8a898", flex: 1, minWidth: 52 }}>
@@ -911,7 +1030,6 @@ export default function RFOAdmin() {
       </nav>
 
       <div style={{ display: "flex", height: "100svh", overflow: "hidden" }}>
-        {/* Sidebar */}
         <aside className="sidebar-desktop" style={{ width: 230, background: "#fff", borderRight: "1px solid #ede8e3", display: "flex", flexDirection: "column", flexShrink: 0 }}>
           <div style={{ padding: "22px 20px 16px", borderBottom: "1px solid #f0ebe5" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -960,6 +1078,7 @@ export default function RFOAdmin() {
             {page === "products" && <ProductsPage products={products} loading={loading} showToast={showToast} setProducts={setProducts} />}
             {page === "add" && <AddProductPage showToast={showToast} onSave={p => { setProducts(prev => [p, ...prev]); showToast("Product saved!"); setPage("products"); }} />}
             {page === "bulk" && <BulkImportPage showToast={showToast} onImport={() => { showToast("Import complete!"); loadProducts(); setPage("products"); }} />}
+            {page === "coupons" && <CouponsPage showToast={showToast} />}
             {page === "occasions" && <OccasionManagerPage showToast={showToast} />}
             {page === "categories" && <CategoryManagerPage showToast={showToast} />}
             {page === "orders" && <OrdersPage showToast={showToast} />}
@@ -1027,10 +1146,10 @@ function DashboardPage({ products, loading, setPage }) {
           <h3 style={{ fontFamily: "'Playfair Display',serif", fontSize: 16, fontWeight: 400, color: "#2d2018", marginBottom: 16 }}>Quick Actions</h3>
           {[
             { label: "Add new product", icon: "＋", desc: "Single product entry", id: "add" },
-            { label: "Bulk CSV upload", icon: "⊞", desc: "Import categories & occasions", id: "bulk" },
+            { label: "Bulk CSV upload", icon: "⊞", desc: "Import products by CSV", id: "bulk" },
             { label: "View all products", icon: "✦", desc: "Browse & manage catalogue", id: "products" },
+            { label: "Manage coupons", icon: "🏷", desc: "Create & manage discount codes", id: "coupons" },
             { label: "Order tracking", icon: "◎", desc: "Track & update shipments", id: "tracking" },
-            { label: "Manage occasions", icon: "✿", desc: "Edit homepage occasion tiles", id: "occasions" },
           ].map(a => (
             <button key={a.id} onClick={() => setPage(a.id)}
               style={{ width: "100%", padding: "11px 14px", background: "#faf7f4", border: "1px solid #ede8e3", borderRadius: 10, cursor: "pointer", textAlign: "left", marginBottom: 8, display: "flex", alignItems: "center", gap: 12, fontFamily: "inherit", transition: "all .15s" }}
@@ -1049,7 +1168,7 @@ function DashboardPage({ products, loading, setPage }) {
   );
 }
 
-// ── PRODUCTS PAGE (updated with bulk select + stock edit) ──
+// ── PRODUCTS PAGE (per-row category/occasion/sale/bestseller/trending toggles) ──
 function ProductsPage({ products, loading, showToast, setProducts }) {
   const [search, setSearch] = useState("");
   const [catF, setCatF] = useState("All");
@@ -1102,7 +1221,6 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
     else showToast(`${ok} product(s) deleted!`);
   };
 
-  // ── NEW: inline stock save ──
   const saveStock = async (id, newStock) => {
     const val = Math.max(0, parseInt(newStock) || 0);
     try {
@@ -1120,6 +1238,40 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
       await supabaseQuery(`${SUPABASE_TABLE}?id=eq.${id}`, "PATCH", { is_visible: !currentVisibility });
       setProducts(prev => prev.map(p => p.id === id ? { ...p, isVisible: !p.isVisible } : p));
       showToast(currentVisibility ? "Hidden from shop" : "Visible in shop");
+    } catch (err) {
+      showToast("Update failed: " + err.message, "error");
+    }
+  };
+
+  // ── NEW: one-click toggles for bestseller / trending ──
+  const toggleFlag = async (id, field, dbField, currentVal) => {
+    try {
+      await supabaseQuery(`${SUPABASE_TABLE}?id=eq.${id}`, "PATCH", { [dbField]: !currentVal });
+      setProducts(prev => prev.map(p => p.id === id ? { ...p, [field]: !currentVal } : p));
+      showToast("Updated!");
+    } catch (err) {
+      showToast("Update failed: " + err.message, "error");
+    }
+  };
+
+  // ── NEW: sale toggle — sets/clears original_price ──
+  const toggleSale = async (p) => {
+    const newOriginal = p.onSale ? null : (p.originalPrice || Math.round(p.price * 1.25));
+    try {
+      await supabaseQuery(`${SUPABASE_TABLE}?id=eq.${p.id}`, "PATCH", { original_price: newOriginal });
+      setProducts(prev => prev.map(x => x.id === p.id ? { ...x, originalPrice: newOriginal, onSale: !!newOriginal } : x));
+      showToast(newOriginal ? "On sale!" : "Sale removed");
+    } catch (err) {
+      showToast("Update failed: " + err.message, "error");
+    }
+  };
+
+  // ── NEW: inline category / occasion change, saved immediately ──
+  const updateField = async (id, field, dbField, value) => {
+    try {
+      await supabaseQuery(`${SUPABASE_TABLE}?id=eq.${id}`, "PATCH", { [dbField]: value });
+      setProducts(prev => prev.map(p => p.id === id ? { ...p, [field]: value } : p));
+      showToast("Updated!");
     } catch (err) {
       showToast("Update failed: " + err.message, "error");
     }
@@ -1171,13 +1323,13 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
       <div className="am-card table-wrap" style={{ padding: 0, overflow: "hidden" }}>
         {loading ? <p style={{ padding: 40, textAlign: "center", color: "#c8b8a8", fontFamily: "'Playfair Display',serif", fontSize: 16, fontStyle: "italic" }}>Loading collection…</p> : (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 820 }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1080 }}>
               <thead><tr style={{ background: "#faf7f4" }}>
                 <th style={{ fontSize: 10, color: "#c8b8a8", fontWeight: 700, textAlign: "center", padding: "10px 10px", borderBottom: "1px solid #ede8e3", width: 40 }}>
                   <input type="checkbox" checked={filtered.length > 0 && selected.size === filtered.length}
                     onChange={toggleSelectAll} style={{ accentColor: "#d4a574", width: 16, height: 16, cursor: "pointer" }} />
                 </th>
-                {["Image", "Product", "Category", "Price", "Stock (editable)", "Status", "Visibility", ""].map(h => (
+                {["Image", "Product", "Category", "Occasion", "Price", "Stock (editable)", "Tags", "Status", "Visibility", ""].map(h => (
                   <th key={h} style={{ fontSize: 10, color: "#c8b8a8", fontWeight: 700, textAlign: "left", padding: "10px 14px", borderBottom: "1px solid #ede8e3", textTransform: "uppercase", letterSpacing: "0.8px", whiteSpace: "nowrap" }}>{h}</th>
                 ))}
               </tr></thead>
@@ -1197,14 +1349,26 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
                         <div style={{ fontFamily: "'Playfair Display',serif", fontSize: 14, color: "#2d2018" }}>{p.name}</div>
                         {p.material && <div style={{ fontSize: 11, color: "#c8b8a8", marginTop: 1 }}>{p.material}</div>}
                       </td>
+                      {/* ── NEW: inline category select ── */}
                       <td style={{ padding: "10px 14px" }}>
-                        <span style={{ fontSize: 11, fontWeight: 600, padding: "3px 10px", borderRadius: 20, background: `${CAT_COLORS[p.category] || "#d4a574"}18`, color: CAT_COLORS[p.category] || "#d4a574" }}>{p.category || "—"}</span>
+                        <select value={p.category || ""} onChange={e => updateField(p.id, "category", "category", e.target.value)}
+                          style={{ fontSize: 11, fontWeight: 600, padding: "5px 8px", borderRadius: 20, border: "1px solid #ede8e3", background: `${CAT_COLORS[p.category] || "#d4a574"}18`, color: CAT_COLORS[p.category] || "#d4a574", cursor: "pointer" }}>
+                          <option value="">—</option>
+                          {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                        </select>
+                      </td>
+                      {/* ── NEW: inline occasion select ── */}
+                      <td style={{ padding: "10px 14px" }}>
+                        <select value={p.occasion || ""} onChange={e => updateField(p.id, "occasion", "occasion", e.target.value)}
+                          style={{ fontSize: 11, fontWeight: 600, padding: "5px 8px", borderRadius: 20, border: "1px solid #ede8e3", background: "#f5f0ea", color: "#5a4a3e", cursor: "pointer" }}>
+                          <option value="">—</option>
+                          {OCCASIONS.map(o => <option key={o} value={o}>{o}</option>)}
+                        </select>
                       </td>
                       <td style={{ padding: "10px 14px", fontSize: 13, color: "#2d2018", fontWeight: 600, whiteSpace: "nowrap" }}>
                         {formatINR(p.price)}
                         {p.originalPrice && <div style={{ fontSize: 10, color: "#c8b8a8", textDecoration: "line-through" }}>{formatINR(p.originalPrice)}</div>}
                       </td>
-                      {/* ── NEW: inline stock edit ── */}
                       <td style={{ padding: "10px 14px" }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                           <input
@@ -1218,6 +1382,20 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
                             <button onClick={() => saveStock(p.id, stockEdits[p.id])}
                               style={{ padding: "5px 8px", background: "linear-gradient(135deg,#d4a574,#b07a5a)", border: "none", borderRadius: 6, color: "#fff", fontSize: 10, cursor: "pointer", fontFamily: "inherit", fontWeight: 700 }}>Save</button>
                           )}
+                        </div>
+                      </td>
+                      {/* ── NEW: Bestseller / Trending / Sale one-click toggles ── */}
+                      <td style={{ padding: "10px 14px" }}>
+                        <div style={{ display: "flex", gap: 4 }}>
+                          <button onClick={() => toggleFlag(p.id, "isBestseller", "is_bestseller", p.isBestseller)}
+                            title={p.isBestseller ? "Remove bestseller" : "Mark bestseller"}
+                            style={{ fontSize: 12, padding: "4px 7px", borderRadius: 6, border: "none", cursor: "pointer", background: p.isBestseller ? "#e0b07033" : "#f0ebe5", color: p.isBestseller ? "#b07a2a" : "#c8b8a8" }}>⭐</button>
+                          <button onClick={() => toggleFlag(p.id, "isTrending", "is_trending", p.isTrending)}
+                            title={p.isTrending ? "Remove trending" : "Mark trending"}
+                            style={{ fontSize: 12, padding: "4px 7px", borderRadius: 6, border: "none", cursor: "pointer", background: p.isTrending ? "#c4706a33" : "#f0ebe5", color: p.isTrending ? "#c4706a" : "#c8b8a8" }}>🔥</button>
+                          <button onClick={() => toggleSale(p)}
+                            title={p.onSale ? "Remove from sale" : "Put on sale"}
+                            style={{ fontSize: 12, padding: "4px 7px", borderRadius: 6, border: "none", cursor: "pointer", background: p.onSale ? "#d4a57433" : "#f0ebe5", color: p.onSale ? "#b07a5a" : "#c8b8a8" }}>🏷</button>
                         </div>
                       </td>
                       <td style={{ padding: "10px 14px" }}>
@@ -1245,7 +1423,6 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
         )}
       </div>
 
-      {/* Edit Modal */}
       {editingProduct && editForm && (
         <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(0,0,0,0.4)", zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
           <div style={{ background: "#fff", borderRadius: 16, padding: "32px", maxWidth: 600, width: "100%", maxHeight: "90vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,0.15)", animation: "slideUp .3s ease" }}>
@@ -1305,7 +1482,7 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
   );
 }
 
-// ── ADD PRODUCT PAGE (unchanged from original) ─
+// ── ADD PRODUCT PAGE (unchanged) ──────────────
 function AddProductPage({ showToast, onSave }) {
   const blank = { name: "", price: "", originalPrice: "", category: "", occasion: "", stock: "", material: "", description: "", image: "", variants: "", inStock: true, isBestseller: false, isTrending: false, isNew: false, onSale: false, isVisible: true };
   const [form, setForm] = useState(blank);
@@ -1437,11 +1614,10 @@ function AddProductPage({ showToast, onSave }) {
   );
 }
 
-// ── BULK IMPORT (unchanged from original) ─────
+// ── BULK IMPORT (single unified flow — one CSV, per-row table, no section split) ──
 function BulkImportPage({ showToast, onImport }) {
   const fileRef = useRef();
   const [dragging, setDragging] = useState(false);
-  const [section, setSection] = useState("occasions");
   const [importing, setImporting] = useState(false);
   const [progress, setProgress] = useState(0);
   const [batches, setBatches] = useState([]);
@@ -1460,7 +1636,7 @@ function BulkImportPage({ showToast, onImport }) {
           const isUSD = isUSDPriceCSV(headers);
           const batchId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
           const built = buildRows(rows, mapping, isUSD ? USD_TO_INR_DEFAULT : 1);
-          const newBatch = { id: batchId, fileName: file.name, headers, rawRows: rows, mapping, isUSD, usdRate: USD_TO_INR_DEFAULT, overrideCat: section === "categories" ? "" : null, overrideOcc: section === "occasions" ? "" : null, overrideBestseller: null, overrideTrending: null, overrideOnSale: null, defaultInStock: true, section, rows: built };
+          const newBatch = { id: batchId, fileName: file.name, headers, rawRows: rows, mapping, isUSD, usdRate: USD_TO_INR_DEFAULT, rows: built };
           setBatches(prev => [...prev, newBatch]);
           setActiveBatch(batchId);
           showToast(`${file.name}: ${rows.length} rows loaded`);
@@ -1485,7 +1661,17 @@ function BulkImportPage({ showToast, onImport }) {
       const stockVal = parseInt(get("stock")) || 0;
       const imageField = get("image");
       const image = imageField.split(",")[0]?.trim().replace(/^http:\/\//i, "https://")?.split("?")[0] || "";
-      return { _rowNum: i + 2, name: title, description: get("description").replace(/\n/g, " ").trim().slice(0, 1000), price, originalPrice, stock: stockVal, inStock: stockVal > 0, category: get("category") || detected.category || guessCategoryFromTitle(title) || "", occasion: get("occasion") || detected.occasion || "", material: get("material"), image, isBestseller: detected.isBestseller, isTrending: detected.isTrending, isNew: detected.isNew, onSale: !!originalPrice };
+      return {
+        _rowNum: i + 2,
+        name: title,
+        description: get("description").replace(/\n/g, " ").trim().slice(0, 1000),
+        price, originalPrice, stock: stockVal, inStock: stockVal > 0,
+        category: get("category") || detected.category || guessCategoryFromTitle(title) || "",
+        occasion: get("occasion") || detected.occasion || "",
+        material: get("material"), image,
+        isBestseller: detected.isBestseller, isTrending: detected.isTrending, isNew: detected.isNew,
+        onSale: !!originalPrice,
+      };
     });
   }
 
@@ -1506,12 +1692,19 @@ function BulkImportPage({ showToast, onImport }) {
     }));
   };
 
-  const totalRows = useMemo(() => batches.filter(b => b.section === section).reduce((s, b) => s + b.rows.length, 0), [batches, section]);
+  const removeRow = (batchId, rowIdx) => {
+    setBatches(prev => prev.map(b => {
+      if (b.id !== batchId) return b;
+      return { ...b, rows: b.rows.filter((_, i) => i !== rowIdx) };
+    }));
+  };
 
-  const getReadyRows = (batch) => batch.rows.map(({ _rowNum, ...row }) => toDbRow({ ...row, category: batch.section === "categories" ? (batch.overrideCat || row.category) : row.category, occasion: batch.section === "occasions" ? (batch.overrideOcc || row.occasion) : row.occasion, isBestseller: batch.overrideBestseller !== null ? batch.overrideBestseller : row.isBestseller, isTrending: batch.overrideTrending !== null ? batch.overrideTrending : row.isTrending, onSale: batch.overrideOnSale !== null ? batch.overrideOnSale : row.onSale })).filter(r => r.name && r.price);
+  const totalRows = useMemo(() => batches.reduce((s, b) => s + b.rows.length, 0), [batches]);
+
+  const getReadyRows = (batch) => batch.rows.map(({ _rowNum, ...row }) => toDbRow(row)).filter(r => r.name && r.price);
 
   const doImport = async () => {
-    const allRows = batches.filter(b => b.section === section).flatMap(b => getReadyRows(b));
+    const allRows = batches.flatMap(b => getReadyRows(b));
     if (!allRows.length) { showToast("No valid rows to import", "error"); return; }
     setImporting(true); setProgress(0);
     const BATCH = 50;
@@ -1530,28 +1723,17 @@ function BulkImportPage({ showToast, onImport }) {
     setImporting(false);
     if (fail) showToast(`${ok} imported, ${fail} failed`, fail === allRows.length ? "error" : "success");
     else showToast(`${ok} products imported!`);
-    if (ok) { setBatches(prev => prev.filter(b => b.section !== section)); setActiveBatch(null); onImport(); }
+    if (ok) { setBatches([]); setActiveBatch(null); onImport(); }
   };
 
   const active = batches.find(b => b.id === activeBatch);
-  const sectionBatches = batches.filter(b => b.section === section);
 
   return (
     <div style={{ maxWidth: 1000, margin: "0 auto", animation: "fadeIn .3s ease" }}>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
-        {[["occasions", "📌 Shop by Occasion", "Upload CSV with occasions. Categories auto-detected from product titles."], ["categories", "🏷 Shop by Category", "Upload CSV with categories. Occasions auto-detect from tags or titles."]].map(([s, title, desc]) => (
-          <div key={s} className="am-card" onClick={() => { setSection(s); setActiveBatch(null); }} style={{ cursor: "pointer", border: section === s ? "2px solid #d4a574" : "1px solid #ede8e3", background: section === s ? "#fdf5ee" : "#fff" }}>
-            <h3 style={{ fontFamily: "'Playfair Display',serif", fontSize: 18, fontWeight: 400, color: "#2d2018", marginBottom: 8 }}>{title}</h3>
-            <p style={{ fontSize: 12, color: "#b8a898", marginBottom: 12 }}>{desc}</p>
-            <p style={{ fontSize: 11, fontWeight: 700, color: section === s ? "#b07a5a" : "#c8b8a8" }}>{sectionBatches.filter(b => b.section === s).length} file(s) ready</p>
-          </div>
-        ))}
-      </div>
-
       <div className="am-card" style={{ marginBottom: 16 }}>
         <div style={{ marginBottom: 16 }}>
           <h3 style={{ fontFamily: "'Playfair Display',serif", fontSize: 20, fontWeight: 400, color: "#2d2018", marginBottom: 4 }}>Upload CSV File</h3>
-          <p style={{ fontSize: 12, color: "#b8a898" }}>Drop any CSV — columns auto-detect, fully adjustable per row before uploading.</p>
+          <p style={{ fontSize: 12, color: "#b8a898" }}>Drop your CSV — category, occasion, bestseller/trending/sale all auto-detected and fully editable per row before uploading.</p>
         </div>
         <div onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)}
           onDrop={e => { e.preventDefault(); setDragging(false); handleFiles(e.dataTransfer.files); }}
@@ -1564,10 +1746,10 @@ function BulkImportPage({ showToast, onImport }) {
         </div>
       </div>
 
-      {sectionBatches.length > 0 && (
+      {batches.length > 0 && (
         <>
           <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
-            {sectionBatches.map(b => (
+            {batches.map(b => (
               <button key={b.id} onClick={() => setActiveBatch(b.id)}
                 style={{ padding: "8px 14px", borderRadius: 10, border: activeBatch === b.id ? "1.5px solid #d4a574" : "1px solid #e8e0d8", background: activeBatch === b.id ? "#fdf5ee" : "#fff", cursor: "pointer", fontSize: 12, fontWeight: 600, color: activeBatch === b.id ? "#b07a5a" : "#8a7a6e", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 8 }}>
                 📄 {b.fileName} <span style={{ color: "#c8b8a8", fontWeight: 400 }}>({b.rows.length})</span>
@@ -1575,7 +1757,7 @@ function BulkImportPage({ showToast, onImport }) {
               </button>
             ))}
           </div>
-          {active && <BatchEditor batch={active} onUpdateBatch={updateBatch} onUpdateRow={updateRow} section={section} />}
+          {active && <BatchEditor batch={active} onUpdateBatch={updateBatch} onUpdateRow={updateRow} onRemoveRow={removeRow} />}
           {importing && (
             <div style={{ margin: "14px 0" }}>
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "#b8a898", marginBottom: 6 }}><span>Uploading…</span><span>{progress}%</span></div>
@@ -1594,11 +1776,12 @@ function BulkImportPage({ showToast, onImport }) {
   );
 }
 
-function BatchEditor({ batch, onUpdateBatch, onUpdateRow, section }) {
+function BatchEditor({ batch, onUpdateBatch, onUpdateRow, onRemoveRow }) {
   const [showMapper, setShowMapper] = useState(false);
   const validRows = batch.rows.filter(r => r.name && r.price).length;
   const invalidRows = batch.rows.length - validRows;
-  const isCategorySection = section === "categories";
+
+  const toggleTag = (i, row, key) => onUpdateRow(batch.id, i, { [key]: !row[key] });
 
   return (
     <div className="am-card" style={{ marginBottom: 12 }}>
@@ -1614,39 +1797,31 @@ function BatchEditor({ batch, onUpdateBatch, onUpdateRow, section }) {
       </div>
       {showMapper && (
         <div style={{ background: "#faf7f4", border: "1px solid #ede8e3", borderRadius: 12, padding: 16, marginBottom: 16 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginBottom: 14 }}>
-            {PRODUCT_FIELDS.map(f => {
-              const isLocked = (isCategorySection && f.key === "occasion") || (!isCategorySection && f.key === "category");
-              return (
-                <div key={f.key} style={{ opacity: isLocked ? 0.5 : 1 }}>
-                  <label style={{ fontSize: 11, color: "#b8a898", fontWeight: 700, letterSpacing: "0.6px", textTransform: "uppercase", display: "block", marginBottom: 4 }}>
-                    {f.label}{isLocked ? " (auto)" : f.required ? " *" : ""}
-                  </label>
-                  <select value={batch.mapping[f.key] || ""} onChange={e => onUpdateBatch(batch.id, { mapping: { ...batch.mapping, [f.key]: e.target.value } })} disabled={isLocked}
-                    className="am-inp" style={{ width: "100%", padding: "9px 10px", border: "1.5px solid #e8e0d8", borderRadius: 8, fontSize: 12, background: isLocked ? "#f0ebe5" : "#fff", color: "#2d2018" }}>
-                    <option value="">— Not mapped —</option>
-                    {batch.headers.map(h => <option key={h} value={h}>{h}</option>)}
-                  </select>
-                </div>
-              );
-            })}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+            {PRODUCT_FIELDS.map(f => (
+              <div key={f.key}>
+                <label style={{ fontSize: 11, color: "#b8a898", fontWeight: 700, letterSpacing: "0.6px", textTransform: "uppercase", display: "block", marginBottom: 4 }}>
+                  {f.label}{f.required ? " *" : ""}
+                </label>
+                <select value={batch.mapping[f.key] || ""} onChange={e => onUpdateBatch(batch.id, { mapping: { ...batch.mapping, [f.key]: e.target.value } })}
+                  className="am-inp" style={{ width: "100%", padding: "9px 10px", border: "1.5px solid #e8e0d8", borderRadius: 8, fontSize: 12, background: "#fff", color: "#2d2018" }}>
+                  <option value="">— Not mapped —</option>
+                  {batch.headers.map(h => <option key={h} value={h}>{h}</option>)}
+                </select>
+              </div>
+            ))}
           </div>
         </div>
       )}
       <div style={{ overflowX: "auto", borderRadius: 10, border: "1px solid #ede8e3" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 900 }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1000 }}>
           <thead><tr style={{ background: "#faf7f4" }}>
-            {["#", "Image", "Name", isCategorySection ? "Category" : "Occasion", "Price (₹)", "Stock", "Tags"].map(h => (
+            {["#", "Image", "Name", "Category", "Occasion", "Price (₹)", "Stock", "Tags", ""].map(h => (
               <th key={h} style={{ fontSize: 10, color: "#c8b8a8", fontWeight: 700, textAlign: "left", padding: "9px 10px", borderBottom: "1px solid #ede8e3", textTransform: "uppercase", whiteSpace: "nowrap" }}>{h}</th>
             ))}
           </tr></thead>
           <tbody>
             {batch.rows.map((row, i) => {
-              const dc = batch.overrideCat || row.category;
-              const docc = batch.overrideOcc || row.occasion;
-              const isBestseller = batch.overrideBestseller !== null ? batch.overrideBestseller : row.isBestseller;
-              const isTrending = batch.overrideTrending !== null ? batch.overrideTrending : row.isTrending;
-              const onSale = batch.overrideOnSale !== null ? batch.overrideOnSale : row.onSale;
               const incomplete = !row.name || !row.price;
               return (
                 <tr key={i} style={{ borderBottom: "1px solid #f5f0ea", background: incomplete ? "#fdf3f0" : "transparent" }}>
@@ -1659,19 +1834,18 @@ function BatchEditor({ batch, onUpdateBatch, onUpdateRow, section }) {
                       style={{ width: "100%", border: incomplete && !row.name ? "1.5px solid #e07070" : "1px solid #ede8e3", borderRadius: 6, padding: "5px 7px", fontSize: 12, fontFamily: "'Playfair Display',serif", color: "#2d2018", background: "#fff" }} />
                   </td>
                   <td style={{ padding: "8px 10px" }}>
-                    {isCategorySection ? (
-                      <select value={dc} onChange={e => onUpdateRow(batch.id, i, { category: e.target.value })} disabled={!!batch.overrideCat}
-                        style={{ fontSize: 11, padding: "4px 6px", borderRadius: 6, border: "1px solid #ede8e3", background: batch.overrideCat ? "#f5f0ea" : "#fff", color: CAT_COLORS[dc] || "#5a4a3e" }}>
-                        <option value="">—</option>
-                        {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-                      </select>
-                    ) : (
-                      <select value={docc} onChange={e => onUpdateRow(batch.id, i, { occasion: e.target.value })} disabled={!!batch.overrideOcc}
-                        style={{ fontSize: 11, padding: "4px 6px", borderRadius: 6, border: "1px solid #ede8e3", background: batch.overrideOcc ? "#f5f0ea" : "#fff", color: "#5a4a3e" }}>
-                        <option value="">—</option>
-                        {OCCASIONS.map(o => <option key={o} value={o}>{o}</option>)}
-                      </select>
-                    )}
+                    <select value={row.category} onChange={e => onUpdateRow(batch.id, i, { category: e.target.value })}
+                      style={{ fontSize: 11, padding: "4px 6px", borderRadius: 6, border: "1px solid #ede8e3", background: "#fff", color: CAT_COLORS[row.category] || "#5a4a3e" }}>
+                      <option value="">—</option>
+                      {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </td>
+                  <td style={{ padding: "8px 10px" }}>
+                    <select value={row.occasion} onChange={e => onUpdateRow(batch.id, i, { occasion: e.target.value })}
+                      style={{ fontSize: 11, padding: "4px 6px", borderRadius: 6, border: "1px solid #ede8e3", background: "#fff", color: "#5a4a3e" }}>
+                      <option value="">—</option>
+                      {OCCASIONS.map(o => <option key={o} value={o}>{o}</option>)}
+                    </select>
                   </td>
                   <td style={{ padding: "8px 10px" }}>
                     <input type="number" value={row.price} onChange={e => onUpdateRow(batch.id, i, { price: Number(e.target.value) || 0 })}
@@ -1681,10 +1855,15 @@ function BatchEditor({ batch, onUpdateBatch, onUpdateRow, section }) {
                     <input type="number" value={row.stock} onChange={e => onUpdateRow(batch.id, i, { stock: Number(e.target.value) || 0, inStock: (Number(e.target.value) || 0) > 0 })}
                       style={{ width: 60, border: "1px solid #ede8e3", borderRadius: 6, padding: "5px 7px", fontSize: 12, color: row.stock > 0 ? "#4a8f4a" : "#c44a4a", fontWeight: 600, background: "#fff" }} />
                   </td>
-                  <td style={{ padding: "8px 10px", display: "flex", gap: 4, flexWrap: "wrap" }}>
-                    {isBestseller && <span style={{ fontSize: 10, padding: "2px 7px", borderRadius: 10, background: "#e0b07022", color: "#c4906a", fontWeight: 600 }}>⭐</span>}
-                    {isTrending && <span style={{ fontSize: 10, padding: "2px 7px", borderRadius: 10, background: "#c4706a22", color: "#c4706a", fontWeight: 600 }}>🔥</span>}
-                    {onSale && <span style={{ fontSize: 10, padding: "2px 7px", borderRadius: 10, background: "#d4a57422", color: "#b07a5a", fontWeight: 600 }}>🏷</span>}
+                  <td style={{ padding: "8px 10px" }}>
+                    <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                      <button onClick={() => toggleTag(i, row, "isBestseller")} style={{ fontSize: 10, padding: "3px 8px", borderRadius: 10, border: "none", cursor: "pointer", fontWeight: 600, background: row.isBestseller ? "#e0b07033" : "#f0ebe5", color: row.isBestseller ? "#b07a2a" : "#c8b8a8" }}>⭐</button>
+                      <button onClick={() => toggleTag(i, row, "isTrending")} style={{ fontSize: 10, padding: "3px 8px", borderRadius: 10, border: "none", cursor: "pointer", fontWeight: 600, background: row.isTrending ? "#c4706a33" : "#f0ebe5", color: row.isTrending ? "#c4706a" : "#c8b8a8" }}>🔥</button>
+                      <button onClick={() => toggleTag(i, row, "onSale")} style={{ fontSize: 10, padding: "3px 8px", borderRadius: 10, border: "none", cursor: "pointer", fontWeight: 600, background: row.onSale ? "#d4a57433" : "#f0ebe5", color: row.onSale ? "#b07a5a" : "#c8b8a8" }}>🏷</button>
+                    </div>
+                  </td>
+                  <td style={{ padding: "8px 10px" }}>
+                    <button onClick={() => onRemoveRow(batch.id, i)} style={{ color: "#c44a4a", background: "none", border: "none", cursor: "pointer", fontSize: 13 }}>✕</button>
                   </td>
                 </tr>
               );
@@ -1696,8 +1875,7 @@ function BatchEditor({ batch, onUpdateBatch, onUpdateRow, section }) {
   );
 }
 
-
-// ── ORDERS PAGE (unchanged from original) ─────
+// ── ORDERS PAGE (unchanged) ───────────────────
 function OrdersPage({ showToast }) {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1770,5 +1948,3 @@ function OrdersPage({ showToast }) {
     </div>
   );
 }
-
-
