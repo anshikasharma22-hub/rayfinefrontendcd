@@ -50,7 +50,10 @@
 html {
   scroll-behavior: smooth;
   overflow-y: scroll;
+  overflow-x: hidden;
+  max-width: 100%;
   -webkit-text-size-adjust: 100%;
+  scroll-padding-top: var(--navbar-height);
 }
 
 body {
@@ -60,8 +63,20 @@ body {
   background: var(--bg);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
-  
+  overflow-x: hidden;
+  max-width: 100%;
   min-height: 100vh;
+}
+
+/* ── PREMIUM SELECTION & FOCUS STATES (new) ── */
+::selection {
+  background: var(--primary);
+  color: #fff;
+}
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 2px;
 }
 
 
@@ -85,12 +100,9 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
 }
 .img-fade.loaded { opacity: 1; }
 
-.product-card,
-.cat-square-card,
-.testimonial-card {
-  content-visibility: auto;
-  contain-intrinsic-size: 0 340px;
-}
+/* content-visibility removed — it was forcing a fake 340px height guess
+   per card, and the real rendered height almost never matched, causing
+   the whole page to jump every time a card scrolled into view. */
 
 /* ── ANNOUNCEMENT BAR ── */
 .announcement-bar {
@@ -116,12 +128,13 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
 .worldwide-strip {
   background: var(--cream);
   border-bottom: 1px solid var(--border-light);
-  
   height: 34px;
+  width: 100%;
   display: flex;
   align-items: center;
   white-space: nowrap;
   flex-shrink: 0;
+  overflow: hidden;
 }
 .worldwide-track {
   display: inline-flex;
@@ -183,7 +196,10 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
   font-size: 38px;
   line-height: 1;
   color: #7A2743;
-  animation: glow-text 3s ease-in-out infinite;
+  transition: text-shadow 0.4s ease;
+}
+.navbar-logo:hover .logo-script {
+  text-shadow: 0 0 14px rgba(196,96,122,0.35);
 }
 .logo-text {
   font-family: "Montserrat", sans-serif;
@@ -277,7 +293,7 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
   justify-content: center;
   border: 1.5px solid #fff;
   box-shadow: 0 2px 8px rgba(196,96,122,0.3);
-  animation: pulse-glow 2.5s ease-in-out infinite;
+  animation: fadeIn 0.3s ease;
 }
 
 @media (max-width: 1100px) {
@@ -468,6 +484,7 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
 .hero {
   position: relative;
   height: 92vh;
+  height: 92dvh;
   min-height: 560px;
   overflow: hidden;
   background: var(--blush2);
@@ -594,7 +611,6 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
 .sale-banner strong { 
   color: var(--primary); 
   font-weight: 700;
-  animation: pulse-glow 2s ease-in-out infinite;
 }
 .sale-banner-btn {
   background: linear-gradient(135deg, var(--primary), #D47A91);
@@ -837,7 +853,6 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
 .wishlist-btn.active { 
   border-color: var(--primary); 
   background: linear-gradient(135deg, #F5A3AF, var(--blush));
-  animation: pulse-glow 1.5s ease-in-out infinite;
 }
 
 .sale-badge {
@@ -857,7 +872,7 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
   align-items: center;
   box-shadow: 0 4px 16px rgba(196,96,122,0.35);
   transform: translateZ(8px) rotate(-1deg);
-  animation: float 3s ease-in-out infinite;
+  animation: fadeIn 0.4s ease both;
 }
 
 .product-category-tag {
@@ -1165,7 +1180,10 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
 .trust-item-icon { 
   font-size: 22px; 
   margin-bottom: 8px;
-  animation: float 3s ease-in-out infinite;
+  transition: transform 0.3s ease;
+}
+.trust-item:hover .trust-item-icon {
+  transform: translateY(-4px);
 }
 .trust-item-title { 
   font-family: 'Cormorant Garamond', serif; 
@@ -1688,6 +1706,8 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
 }
 .about-image img { 
   width: 100%; 
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
   border-radius: 6px; 
   box-shadow: var(--shadow-3d);
   transition: transform 0.3s ease;
@@ -1736,7 +1756,6 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
   font-weight: 300; 
   color: var(--primary); 
   margin-bottom: 6px;
-  animation: glow-text 3s ease-in-out infinite;
 }
 .stat-box p { 
   color: var(--text-light); 
@@ -2183,7 +2202,7 @@ details p {
   .nav-links a:last-child { border-bottom: none; }
   .nav-links.open { display: flex; }
   .hamburger { display: flex; flex-shrink: 0; }
-  .hero { height: 85vh; min-height: 480px; }
+  .hero { height: 85vh; height: 85dvh; min-height: 480px; }
   .hero-overlay { padding: 0 6% 7%; }
   .categories-section, .featured-section, .testimonials-section { padding: 48px 20px; }
   .shop-controls { padding: 16px 20px 0; }
@@ -2203,7 +2222,7 @@ details p {
   .navbar { padding: 0 12px; }
   .navbar-logo { width: 120px; }
   .navbar-logo svg { width: 120px; height: 32px; }
-  .hero { height: 88vh; }
+  .hero { height: 88vh; height: 88dvh; }
   .hero-overlay { padding: 0 5% 6%; }
   .hero-overlay h1 { font-size: clamp(34px, 11vw, 52px); }
   .hero-desc { font-size: 13px; }
@@ -2250,4 +2269,75 @@ details p {
     transition-duration: 0.01ms !important;
   }
   .worldwide-track { animation: none; }
+}
+
+/* ═══════════════════════════════════════════
+   NEW FEATURES
+   ═══════════════════════════════════════════ */
+
+/* ── BACK TO TOP BUTTON ──
+   Usage: <button className={`back-to-top ${showBTT ? "show" : ""}`} onClick={() => window.scrollTo({top:0,behavior:"smooth"})}>↑</button>
+   Toggle `showBTT` true once window.scrollY > ~600 in a scroll listener. */
+.back-to-top {
+  position: fixed;
+  bottom: 24px;
+  left: 24px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-light);
+  background: #fff;
+  color: var(--primary);
+  font-size: 16px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 20px rgba(155,48,80,0.15);
+  opacity: 0;
+  transform: translateY(12px);
+  pointer-events: none;
+  transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  z-index: 9998;
+}
+.back-to-top.show {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: all;
+}
+.back-to-top:hover {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+  transform: translateY(-4px);
+}
+@media (max-width: 480px) {
+  .back-to-top { bottom: 16px; left: 14px; width: 40px; height: 40px; }
+}
+
+/* ── FREE SHIPPING PROGRESS BAR (cart drawer) ──
+   Usage inside CartDrawer, above .cart-total:
+   <div className="shipping-progress">
+     <p className="shipping-progress-label">{remaining > 0 ? `Add ₹${remaining} more for FREE shipping!` : "🎉 You've unlocked FREE shipping!"}</p>
+     <div className="shipping-progress-track"><div className="shipping-progress-fill" style={{width: `${pct}%`}} /></div>
+   </div> */
+.shipping-progress { margin-bottom: 14px; }
+.shipping-progress-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+  text-align: center;
+}
+.shipping-progress-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--blush2);
+  overflow: hidden;
+}
+.shipping-progress-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--primary), #D47A91);
+  transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
 }
