@@ -88,6 +88,27 @@ async function supabaseQuery(path, method = "GET", body = null) {
   if (!text) return null;
   try { return JSON.parse(text); } catch { return null; }
 }
+// Upsert a row into a Supabase table using an on-conflict key, so tile settings
+// (image / visibility) actually persist instead of living only in local state.
+async function supabaseUpsert(table, rows, onConflictCols) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?on_conflict=${onConflictCols}`, {
+    method: "POST",
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+      "Content-Type": "application/json",
+      Prefer: "resolution=merge-duplicates,return=representation",
+    },
+    body: JSON.stringify(rows),
+  });
+  if (!res.ok) {
+    const e = await res.text();
+    throw new Error(e || `HTTP ${res.status}`);
+  }
+  const text = await res.text();
+  if (!text) return null;
+  try { return JSON.parse(text); } catch { return null; }
+}
 function sanitizeImageUrl(url) {
   if (!url) return url;
   if (url.startsWith("data:")) return url;
@@ -645,31 +666,93 @@ function OrderTrackingPage({ showToast }) {
 }
 
 // ── SHOP BY OCCASION PAGE ──────────────────────
-function OccasionManagerPage({ showToast }) {
-  const OCCASION_DATA = [
-    { key: "Festive", emoji: "🎉", img: "https://rayfinesite-3.onrender.com/images/festive.jpg", path: "/shop?occasion=Festive" },
-    { key: "Gifting", emoji: "🎁", img: "https://rayfinesite-3.onrender.com/images/gifting.jpg", path: "/shop?occasion=Gifting" },
-    { key: "Party", emoji: "✨", img: "https://rayfinesite-3.onrender.com/images/party.jpg", path: "/shop?occasion=Party" },
-    { key: "Traditional", emoji: "🌸", img: "https://rayfinesite-3.onrender.com/images/traditional.jpg", path: "/shop?occasion=Traditional" },
-    { key: "Vacation", emoji: "🌴", img: "https://rayfinesite-3.onrender.com/images/vacation.jpg", path: "/shop?occasion=Vacation" },
-    { key: "Bridal", emoji: "💍", img: "https://rayfinesite-3.onrender.com/images/1000128664.jpg", path: "/shop?occasion=Bridal" },
-    { key: "Everyday", emoji: "☀️", img: "https://rayfinesite-3.onrender.com/images/bracelet.jpg", path: "/shop?occasion=Everyday" },
-  ];
-  const [tiles, setTiles] = useState(OCCASION_DATA.map(o => ({ ...o, visible: true, editing: false, newImg: o.img })));
+// Tile image + visibility are persisted to Supabase table `site_tiles`
+// (tile_type='occasion'), so a wallpaper change here actually goes live —
+// run this once in the Supabase SQL editor:
+//
+// create table if not exists site_tiles (
+//   id bigint generated always as identity primary key,
+//   tile_type text not null,
+//   tile_key text not null,
+//   image text,
+//   visible boolean not null default true,
+//   updated_at timestamptz not null default now(),
+//   unique(tile_type, tile_key)
+// );
+const OCCASION_DEFAULTS = [
+  { key: "Festive", emoji: "🎉", img: "https://rayfinesite-3.onrender.com/images/festive.jpg", path: "/shop?occasion=Festive" },
+  { key: "Gifting", emoji: "🎁", img: "https://rayfinesite-3.onrender.com/images/gifting.jpg", path: "/shop?occasion=Gifting" },
+  { key: "Party", emoji: "✨", img: "https://rayfinesite-3.onrender.com/images/party.jpg", path: "/shop?occasion=Party" },
+  { key: "Traditional", emoji: "🌸", img: "https://rayfinesite-3.onrender.com/images/traditional.jpg", path: "/shop?occasion=Traditional" },
+  { key: "Vacation", emoji: "🌴", img: "https://rayfinesite-3.onrender.com/images/vacation.jpg", path: "/shop?occasion=Vacation" },
+  { key: "Bridal", emoji: "💍", img: "https://rayfinesite-3.onrender.com/images/1000128664.jpg", path: "/shop?occasion=Bridal" },
+  { key: "Everyday", emoji: "☀️", img: "https://rayfinesite-3.onrender.com/images/bracelet.jpg", path: "/shop?occasion=Everyday" },
+  { key: "Deity", emoji: "🛕", img: "https://rayfinesite-3.onrender.com/images/deity.jpg", path: "/shop?occasion=Deity" },
+];
 
-  const toggleVisible = (key) => {
-    setTiles(prev => prev.map(t => t.key === key ? { ...t, visible: !t.visible } : t));
-    showToast("Visibility updated");
+function OccasionManagerPage({ showToast }) {
+  const [tiles, setTiles] = useState(OCCASION_DEFAULTS.map(o => ({ ...o, visible: true, uploading: false })));
+  const [loading, setLoading] = useState(true);
+  const fileRefs = useRef({});
+
+  useEffect(() => {
+    supabaseQuery("site_tiles?select=*&tile_type=eq.occasion")
+      .then(data => {
+        const overrides = Array.isArray(data) ? data : [];
+        setTiles(prev => prev.map(t => {
+          const o = overrides.find(x => x.tile_key === t.key);
+          return o ? { ...t, img: o.image || t.img, visible: o.visible !== false } : t;
+        }));
+        setLoading(false);
+      })
+      .catch(() => setLoading(false));
+  }, []);
+
+  const persistTile = async (key, patch) => {
+    const tile = { ...tiles.find(t => t.key === key), ...patch };
+    try {
+      await supabaseUpsert("site_tiles", [{
+        tile_type: "occasion", tile_key: key,
+        image: tile.img, visible: tile.visible,
+      }], "tile_type,tile_key");
+      return true;
+    } catch (err) {
+      showToast("Could not save live: " + err.message, "error");
+      return false;
+    }
   };
 
-  const saveImg = (key, newImg) => {
-    setTiles(prev => prev.map(t => t.key === key ? { ...t, img: newImg, editing: false } : t));
-    showToast("Image updated");
+  const toggleVisible = async (key) => {
+    const next = !tiles.find(t => t.key === key).visible;
+    setTiles(prev => prev.map(t => t.key === key ? { ...t, visible: next } : t));
+    const ok = await persistTile(key, { visible: next });
+    showToast(ok ? "Visibility updated live!" : "Saved locally only");
+  };
+
+  const handleWallpaperFile = (key, file) => {
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) { showToast("Image too large (max 5MB)", "error"); return; }
+    setTiles(prev => prev.map(t => t.key === key ? { ...t, uploading: true } : t));
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      const base64 = e.target.result;
+      setTiles(prev => prev.map(t => t.key === key ? { ...t, img: base64, uploading: false } : t));
+      const ok = await persistTile(key, { img: base64 });
+      showToast(ok ? "✓ Wallpaper changed — live now!" : "Wallpaper changed locally, but live save failed");
+    };
+    reader.onerror = () => {
+      setTiles(prev => prev.map(t => t.key === key ? { ...t, uploading: false } : t));
+      showToast("Could not read image file", "error");
+    };
+    reader.readAsDataURL(file);
   };
 
   return (
     <div style={{ animation: "fadeIn .3s ease" }}>
-      <p style={{ fontSize: 13, color: "#b8a898", marginBottom: 20 }}>Manage which occasion tiles appear on the homepage. Changes reflect live on the storefront.</p>
+      <p style={{ fontSize: 13, color: "#b8a898", marginBottom: 20 }}>
+        Tap "Change wallpaper" to pick an image straight from your device — no URL needed. It saves and goes live instantly.
+      </p>
+      {loading && <p style={{ fontSize: 12, color: "#c8b8a8", marginBottom: 12 }}>Loading saved wallpapers…</p>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 16 }}>
         {tiles.map(tile => (
           <div key={tile.key} style={{ background: "#fff", border: `1px solid ${tile.visible ? "#ede8e3" : "#fde8e8"}`, borderRadius: 14, overflow: "hidden", opacity: tile.visible ? 1 : 0.6, transition: "all .2s" }}>
@@ -682,33 +765,28 @@ function OccasionManagerPage({ showToast }) {
               {!tile.visible && (
                 <div style={{ position: "absolute", top: 8, right: 8, background: "#c44a4a", color: "#fff", fontSize: 9, fontWeight: 700, padding: "3px 8px", borderRadius: 4, letterSpacing: "1px" }}>HIDDEN</div>
               )}
+              {tile.uploading && (
+                <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 11, fontWeight: 700 }}>Uploading…</div>
+              )}
             </div>
             <div style={{ padding: "12px" }}>
-              {tile.editing ? (
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <input
-                    placeholder="New image URL"
-                    defaultValue={tile.img}
-                    id={`img-${tile.key}`}
-                    style={{ width: "100%", padding: "7px 10px", border: "1.5px solid #e8e0d8", borderRadius: 6, fontSize: 11, fontFamily: "inherit", boxSizing: "border-box" }}
-                  />
-                  <div style={{ display: "flex", gap: 6 }}>
-                    <button onClick={() => saveImg(tile.key, document.getElementById(`img-${tile.key}`).value)}
-                      style={{ flex: 1, padding: "7px", background: "linear-gradient(135deg,#d4a574,#b07a5a)", color: "#fff", border: "none", borderRadius: 6, fontSize: 11, cursor: "pointer", fontFamily: "inherit" }}>Save</button>
-                    <button onClick={() => setTiles(prev => prev.map(t => t.key === tile.key ? { ...t, editing: false } : t))}
-                      style={{ padding: "7px 10px", border: "1px solid #e8e0d8", borderRadius: 6, fontSize: 11, cursor: "pointer", background: "none", fontFamily: "inherit" }}>Cancel</button>
-                  </div>
-                </div>
-              ) : (
-                <div style={{ display: "flex", gap: 6 }}>
-                  <button onClick={() => setTiles(prev => prev.map(t => t.key === tile.key ? { ...t, editing: true } : t))}
-                    style={{ flex: 1, padding: "7px", border: "1px solid #e8e0d8", borderRadius: 6, fontSize: 11, cursor: "pointer", background: "none", fontFamily: "inherit", color: "#5a4a3e" }}>✏ Edit image</button>
-                  <button onClick={() => toggleVisible(tile.key)}
-                    style={{ padding: "7px 10px", border: `1px solid ${tile.visible ? "#e8e0d8" : "#fde8e8"}`, borderRadius: 6, fontSize: 11, cursor: "pointer", background: tile.visible ? "none" : "#fde8e8", fontFamily: "inherit", color: tile.visible ? "#5a4a3e" : "#c44a4a" }}>
-                    {tile.visible ? "👁 Hide" : "👁 Show"}
-                  </button>
-                </div>
-              )}
+              <input
+                ref={el => (fileRefs.current[tile.key] = el)}
+                type="file"
+                accept="image/*"
+                style={{ display: "none" }}
+                onChange={e => handleWallpaperFile(tile.key, e.target.files[0])}
+              />
+              <div style={{ display: "flex", gap: 6 }}>
+                <button onClick={() => fileRefs.current[tile.key]?.click()} disabled={tile.uploading}
+                  style={{ flex: 1, padding: "7px", border: "1px solid #d4a574", borderRadius: 6, fontSize: 11, cursor: tile.uploading ? "not-allowed" : "pointer", background: "#fdf5ee", fontFamily: "inherit", color: "#b07a5a", fontWeight: 700 }}>
+                  📸 Change wallpaper
+                </button>
+                <button onClick={() => toggleVisible(tile.key)}
+                  style={{ padding: "7px 10px", border: `1px solid ${tile.visible ? "#e8e0d8" : "#fde8e8"}`, borderRadius: 6, fontSize: 11, cursor: "pointer", background: tile.visible ? "none" : "#fde8e8", fontFamily: "inherit", color: tile.visible ? "#5a4a3e" : "#c44a4a" }}>
+                  {tile.visible ? "👁 Hide" : "👁 Show"}
+                </button>
+              </div>
             </div>
           </div>
         ))}
@@ -718,31 +796,81 @@ function OccasionManagerPage({ showToast }) {
 }
 
 // ── SHOP BY CATEGORY PAGE ──────────────────────
-function CategoryManagerPage({ showToast }) {
-  const CAT_DATA = [
-    { key: "Earrings", img: "https://rayfinesite-3.onrender.com/images/1000128648.jpg", path: "/shop?cat=Earring" },
-    { key: "Necklaces", img: "https://rayfinesite-3.onrender.com/images/necklace.jpg", path: "/shop?cat=Necklace" },
-    { key: "Pendants", img: "https://rayfinesite-3.onrender.com/images/pendant-2.jpg", path: "/shop?cat=Pendants" },
-    { key: "Rings", img: "https://rayfinesite-3.onrender.com/images/ring-cateo.jpg", path: "/shop?cat=Ring" },
-    { key: "Bracelets", img: "https://rayfinesite-3.onrender.com/images/1000128686.jpg", path: "/shop?cat=Bracelet" },
-    { key: "Bangles", img: "https://rayfinesite-3.onrender.com/images/bangles.jpg", path: "/shop?cat=Bangle" },
-    { key: "Gemstone Charms", img: "https://rayfinesite-3.onrender.com/images/pendant-3.jpg", path: "/shop?cat=Gemstone Charm" },
-  ];
-  const [tiles, setTiles] = useState(CAT_DATA.map(c => ({ ...c, visible: true, editing: false })));
+// Same live-persistence pattern as OccasionManagerPage, stored in
+// Supabase table `site_tiles` with tile_type='category'.
+const CATEGORY_DEFAULTS = [
+  { key: "Earrings", img: "https://rayfinesite-3.onrender.com/images/1000128648.jpg", path: "/shop?cat=Earring" },
+  { key: "Necklaces", img: "https://rayfinesite-3.onrender.com/images/necklace.jpg", path: "/shop?cat=Necklace" },
+  { key: "Pendants", img: "https://rayfinesite-3.onrender.com/images/pendant-2.jpg", path: "/shop?cat=Pendants" },
+  { key: "Rings", img: "https://rayfinesite-3.onrender.com/images/ring-cateo.jpg", path: "/shop?cat=Ring" },
+  { key: "Bracelets", img: "https://rayfinesite-3.onrender.com/images/1000128686.jpg", path: "/shop?cat=Bracelet" },
+  { key: "Bangles", img: "https://rayfinesite-3.onrender.com/images/bangles.jpg", path: "/shop?cat=Bangle" },
+  { key: "Gemstone Charms", img: "https://rayfinesite-3.onrender.com/images/pendant-3.jpg", path: "/shop?cat=Gemstone Charm" },
+];
 
-  const toggleVisible = (key) => {
-    setTiles(prev => prev.map(t => t.key === key ? { ...t, visible: !t.visible } : t));
-    showToast("Visibility updated");
+function CategoryManagerPage({ showToast }) {
+  const [tiles, setTiles] = useState(CATEGORY_DEFAULTS.map(c => ({ ...c, visible: true, uploading: false })));
+  const [loading, setLoading] = useState(true);
+  const fileRefs = useRef({});
+
+  useEffect(() => {
+    supabaseQuery("site_tiles?select=*&tile_type=eq.category")
+      .then(data => {
+        const overrides = Array.isArray(data) ? data : [];
+        setTiles(prev => prev.map(t => {
+          const o = overrides.find(x => x.tile_key === t.key);
+          return o ? { ...t, img: o.image || t.img, visible: o.visible !== false } : t;
+        }));
+        setLoading(false);
+      })
+      .catch(() => setLoading(false));
+  }, []);
+
+  const persistTile = async (key, patch) => {
+    const tile = { ...tiles.find(t => t.key === key), ...patch };
+    try {
+      await supabaseUpsert("site_tiles", [{
+        tile_type: "category", tile_key: key,
+        image: tile.img, visible: tile.visible,
+      }], "tile_type,tile_key");
+      return true;
+    } catch (err) {
+      showToast("Could not save live: " + err.message, "error");
+      return false;
+    }
   };
 
-  const saveImg = (key, newImg) => {
-    setTiles(prev => prev.map(t => t.key === key ? { ...t, img: newImg, editing: false } : t));
-    showToast("Image updated");
+  const toggleVisible = async (key) => {
+    const next = !tiles.find(t => t.key === key).visible;
+    setTiles(prev => prev.map(t => t.key === key ? { ...t, visible: next } : t));
+    const ok = await persistTile(key, { visible: next });
+    showToast(ok ? "Visibility updated live!" : "Saved locally only");
+  };
+
+  const handleWallpaperFile = (key, file) => {
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) { showToast("Image too large (max 5MB)", "error"); return; }
+    setTiles(prev => prev.map(t => t.key === key ? { ...t, uploading: true } : t));
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      const base64 = e.target.result;
+      setTiles(prev => prev.map(t => t.key === key ? { ...t, img: base64, uploading: false } : t));
+      const ok = await persistTile(key, { img: base64 });
+      showToast(ok ? "✓ Wallpaper changed — live now!" : "Wallpaper changed locally, but live save failed");
+    };
+    reader.onerror = () => {
+      setTiles(prev => prev.map(t => t.key === key ? { ...t, uploading: false } : t));
+      showToast("Could not read image file", "error");
+    };
+    reader.readAsDataURL(file);
   };
 
   return (
     <div style={{ animation: "fadeIn .3s ease" }}>
-      <p style={{ fontSize: 13, color: "#b8a898", marginBottom: 20 }}>Manage category tiles shown on the homepage grid.</p>
+      <p style={{ fontSize: 13, color: "#b8a898", marginBottom: 20 }}>
+        Tap "Change wallpaper" to pick an image straight from your device — no URL needed. It saves and goes live instantly.
+      </p>
+      {loading && <p style={{ fontSize: 12, color: "#c8b8a8", marginBottom: 12 }}>Loading saved wallpapers…</p>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 14 }}>
         {tiles.map(tile => (
           <div key={tile.key} style={{ background: "#fff", border: `1px solid ${tile.visible ? "#ede8e3" : "#fde8e8"}`, borderRadius: 12, overflow: "hidden", opacity: tile.visible ? 1 : 0.6 }}>
@@ -752,30 +880,29 @@ function CategoryManagerPage({ showToast }) {
               {!tile.visible && (
                 <div style={{ position: "absolute", top: 6, right: 6, background: "#c44a4a", color: "#fff", fontSize: 9, fontWeight: 700, padding: "3px 8px", borderRadius: 4 }}>HIDDEN</div>
               )}
+              {tile.uploading && (
+                <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 10, fontWeight: 700 }}>Uploading…</div>
+              )}
             </div>
             <div style={{ padding: "10px 12px" }}>
               <p style={{ fontFamily: "'Playfair Display',serif", fontSize: 14, color: "#2d2018", marginBottom: 8 }}>{tile.key}</p>
-              {tile.editing ? (
-                <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-                  <input placeholder="New image URL" defaultValue={tile.img} id={`cat-img-${tile.key}`}
-                    style={{ width: "100%", padding: "6px 8px", border: "1.5px solid #e8e0d8", borderRadius: 5, fontSize: 11, fontFamily: "inherit", boxSizing: "border-box" }} />
-                  <div style={{ display: "flex", gap: 5 }}>
-                    <button onClick={() => saveImg(tile.key, document.getElementById(`cat-img-${tile.key}`).value)}
-                      style={{ flex: 1, padding: "6px", background: "linear-gradient(135deg,#d4a574,#b07a5a)", color: "#fff", border: "none", borderRadius: 5, fontSize: 10, cursor: "pointer", fontFamily: "inherit" }}>Save</button>
-                    <button onClick={() => setTiles(prev => prev.map(t => t.key === tile.key ? { ...t, editing: false } : t))}
-                      style={{ padding: "6px 8px", border: "1px solid #e8e0d8", borderRadius: 5, fontSize: 10, cursor: "pointer", background: "none" }}>✕</button>
-                  </div>
-                </div>
-              ) : (
-                <div style={{ display: "flex", gap: 5 }}>
-                  <button onClick={() => setTiles(prev => prev.map(t => t.key === tile.key ? { ...t, editing: true } : t))}
-                    style={{ flex: 1, padding: "6px", border: "1px solid #e8e0d8", borderRadius: 5, fontSize: 10, cursor: "pointer", background: "none", fontFamily: "inherit" }}>✏ Edit</button>
-                  <button onClick={() => toggleVisible(tile.key)}
-                    style={{ padding: "6px 8px", border: `1px solid ${tile.visible ? "#e8e0d8" : "#fde8e8"}`, borderRadius: 5, fontSize: 10, cursor: "pointer", background: tile.visible ? "none" : "#fde8e8", color: tile.visible ? "#5a4a3e" : "#c44a4a" }}>
-                    {tile.visible ? "👁" : "👁‍🗨"}
-                  </button>
-                </div>
-              )}
+              <input
+                ref={el => (fileRefs.current[tile.key] = el)}
+                type="file"
+                accept="image/*"
+                style={{ display: "none" }}
+                onChange={e => handleWallpaperFile(tile.key, e.target.files[0])}
+              />
+              <div style={{ display: "flex", gap: 5 }}>
+                <button onClick={() => fileRefs.current[tile.key]?.click()} disabled={tile.uploading}
+                  style={{ flex: 1, padding: "6px", border: "1px solid #d4a574", borderRadius: 5, fontSize: 10, cursor: tile.uploading ? "not-allowed" : "pointer", background: "#fdf5ee", fontFamily: "inherit", color: "#b07a5a", fontWeight: 700 }}>
+                  📸 Change
+                </button>
+                <button onClick={() => toggleVisible(tile.key)}
+                  style={{ padding: "6px 8px", border: `1px solid ${tile.visible ? "#e8e0d8" : "#fde8e8"}`, borderRadius: 5, fontSize: 10, cursor: "pointer", background: tile.visible ? "none" : "#fde8e8", color: tile.visible ? "#5a4a3e" : "#c44a4a" }}>
+                  {tile.visible ? "👁" : "👁‍🗨"}
+                </button>
+              </div>
             </div>
           </div>
         ))}
