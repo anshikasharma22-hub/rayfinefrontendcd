@@ -133,6 +133,7 @@ const NAV = [
   { id: "products", icon: "✦", label: "Products" },
   { id: "add", icon: "＋", label: "Add Product" },
   { id: "bulk", icon: "⊞", label: "Bulk Upload" },
+  { id: "sku-import", icon: "🔖", label: "Import SKUs" },
   { id: "coupons", icon: "🏷", label: "Coupons" },
   { id: "occasions", icon: "✿", label: "Shop by Occasion" },
   { id: "categories", icon: "◉", label: "Shop by Category" },
@@ -681,19 +682,7 @@ function OrderTrackingPage({ showToast }) {
 }
 
 // ── SHOP BY OCCASION PAGE ──────────────────────
-// Tile image + visibility are persisted to Supabase table `site_tiles`
-// (tile_type='occasion'), so a wallpaper change here actually goes live —
-// run this once in the Supabase SQL editor:
-//
-// create table if not exists site_tiles (
-//   id bigint generated always as identity primary key,
-//   tile_type text not null,
-//   tile_key text not null,
-//   image text,
-//   visible boolean not null default true,
-//   updated_at timestamptz not null default now(),
-//   unique(tile_type, tile_key)
-// );
+
 const OCCASION_DEFAULTS = [
   { key: "Festive", emoji: "🎉", img: "https://rayfinesite-3.onrender.com/images/festive.jpg", path: "/shop?occasion=Festive" },
   { key: "Gifting", emoji: "🎁", img: "https://rayfinesite-3.onrender.com/images/gifting.jpg", path: "/shop?occasion=Gifting" },
@@ -1057,7 +1046,119 @@ function CouponsPage({ showToast }) {
     </div>
   );
 }
+// ── SKU IMPORT FROM CSV ────────────────────────
+// Matches existing products by name to a CSV's title+SKU columns, then
+// updates ONLY the sku field — no new products are created.
+function matchScore(a, b) {
+  a = (a || "").toLowerCase().trim();
+  b = (b || "").toLowerCase().trim();
+  if (!a || !b) return 0;
+  if (a === b) return 100;
+  if (a.includes(b) || b.includes(a)) return 80;
+  return 0;
+}
 
+function SkuImportPage({ products, setProducts, showToast }) {
+  const fileRef = useRef();
+  const [rows, setRows] = useState([]);
+  const [applying, setApplying] = useState(false);
+
+  const handleFile = (file) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = e => {
+      const { headers, rows: csvRows } = parseCSV(e.target.result);
+      if (!headers.length) { showToast("Empty/unreadable CSV", "error"); return; }
+      const mapping = autoMapHeaders(headers);
+      const titleKey = mapping.name, skuKey = mapping.sku;
+      if (!titleKey) { showToast("Couldn't find a title column", "error"); return; }
+      if (!skuKey) { showToast("Couldn't find an SKU column", "error"); return; }
+      const built = csvRows.map(r => {
+        const csvTitle = (r[titleKey] || "").trim();
+        const sku = (r[skuKey] || "").split(",")[0].trim().toUpperCase();
+        let best = null, bestScore = 0;
+        for (const p of products) {
+          const score = matchScore(p.name, csvTitle);
+          if (score > bestScore) { bestScore = score; best = p; }
+        }
+        return { csvTitle, sku, product: bestScore >= 80 ? best : null, matched: bestScore >= 80 };
+      }).filter(r => r.sku);
+      setRows(built);
+      showToast(`${built.length} SKU rows found, ${built.filter(r => r.matched).length} matched`);
+    };
+    reader.readAsText(file);
+  };
+
+  const matchedRows = rows.filter(r => r.matched && r.product);
+
+  const applyAll = async () => {
+    if (!matchedRows.length) { showToast("No matched rows to update", "error"); return; }
+    setApplying(true);
+    let ok = 0, fail = 0;
+    for (const r of matchedRows) {
+      try { await supabaseQuery(`${SUPABASE_TABLE}?id=eq.${r.product.id}`, "PATCH", { sku: r.sku }); ok++; }
+      catch { fail++; }
+    }
+    setProducts(prev => prev.map(p => {
+      const match = matchedRows.find(r => r.product.id === p.id);
+      return match ? { ...p, sku: match.sku } : p;
+    }));
+    setApplying(false);
+    showToast(fail ? `${ok} updated, ${fail} failed` : `${ok} SKUs updated!`);
+  };
+
+  return (
+    <div style={{ maxWidth: 900, margin: "0 auto", animation: "fadeIn .3s ease" }}>
+      <div className="am-card" style={{ marginBottom: 16 }}>
+        <h3 style={{ fontFamily: "'Playfair Display',serif", fontSize: 20, fontWeight: 400, color: "#2d2018", marginBottom: 6 }}>Import SKUs from CSV</h3>
+        <p style={{ fontSize: 12, color: "#b8a898", marginBottom: 16 }}>
+          Upload your Etsy CSV — it matches each row to an existing product by name and fills in the SKU only. No duplicates created.
+        </p>
+        <div onClick={() => fileRef.current?.click()}
+          style={{ border: "2px dashed #e8e0d8", borderRadius: 14, padding: "28px 20px", textAlign: "center", cursor: "pointer", background: "#faf7f4" }}>
+          <input ref={fileRef} type="file" accept=".csv" style={{ display: "none" }} onChange={e => handleFile(e.target.files[0])} />
+          <div style={{ fontSize: 32, marginBottom: 8 }}>📄</div>
+          <p style={{ fontSize: 13, color: "#5a4a3e" }}>Click to select CSV file</p>
+        </div>
+      </div>
+
+      {rows.length > 0 && (
+        <div className="am-card table-wrap" style={{ padding: 0, overflow: "hidden" }}>
+          <div style={{ padding: "14px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #ede8e3" }}>
+            <span style={{ fontSize: 13, fontWeight: 600, color: "#2d2018" }}>{matchedRows.length} matched / {rows.length} total</span>
+            <button onClick={applyAll} disabled={applying || !matchedRows.length} className="am-btn-pri"
+              style={{ padding: "9px 18px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 600, fontFamily: "inherit" }}>
+              {applying ? "Updating…" : `✓ Apply ${matchedRows.length} SKU(s)`}
+            </button>
+          </div>
+          <div style={{ overflowX: "auto", maxHeight: 480, overflowY: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+              <thead><tr style={{ background: "#faf7f4" }}>
+                {["CSV Title", "SKU", "Matched Product", "Status"].map(h => (
+                  <th key={h} style={{ fontSize: 10, color: "#c8b8a8", fontWeight: 700, textAlign: "left", padding: "8px 12px", borderBottom: "1px solid #ede8e3", textTransform: "uppercase" }}>{h}</th>
+                ))}
+              </tr></thead>
+              <tbody>
+                {rows.map((r, i) => (
+                  <tr key={i} style={{ borderBottom: "1px solid #f5f0ea", background: r.matched ? "transparent" : "#fdf3f0" }}>
+                    <td style={{ padding: "8px 12px", maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.csvTitle}</td>
+                    <td style={{ padding: "8px 12px", fontFamily: "monospace", fontWeight: 700, color: "#b07a5a" }}>{r.sku}</td>
+                    <td style={{ padding: "8px 12px", color: "#5a4a3e" }}>{r.product?.name || "—"}</td>
+                    <td style={{ padding: "8px 12px" }}>
+                      {r.matched
+                        ? <span style={{ fontSize: 10, fontWeight: 700, padding: "3px 8px", borderRadius: 20, background: "#e8f5e8", color: "#4a8f4a" }}>Matched</span>
+                        : <span style={{ fontSize: 10, fontWeight: 700, padding: "3px 8px", borderRadius: 20, background: "#fde8e8", color: "#c44a4a" }}>No match</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 // ── MAIN EXPORT ───────────────────────────────
 export default function RFOAdmin() {
   const [authed, setAuthed] = useState(() => sessionStorage.getItem("rfo_auth") === "yes");
@@ -1226,6 +1327,7 @@ export default function RFOAdmin() {
             {page === "categories" && <CategoryManagerPage showToast={showToast} />}
             {page === "orders" && <OrdersPage showToast={showToast} />}
             {page === "tracking" && <OrderTrackingPage showToast={showToast} />}
+            {page === "sku-import" && <SkuImportPage products={products} setProducts={setProducts} showToast={showToast} />}
           </main>
         </div>
       </div>
