@@ -3,11 +3,20 @@ import { useNavigate, Link } from "react-router-dom";
 import { useCurrency } from "./App";
 
 const API_BASE = process.env.REACT_APP_API_URL || "https://rayfinesite-3.onrender.com";
-
 function loadRazorpayScript() {
   return new Promise((resolve) => {
     if (window.Razorpay) return resolve(true);
+    
+    // Check if script tag is already injected but loading
+    const existingScript = document.getElementById("razorpay-checkout-script");
+    if (existingScript) {
+      existingScript.onload = () => resolve(true);
+      existingScript.onerror = () => resolve(false);
+      return;
+    }
+
     const script = document.createElement("script");
+    script.id = "razorpay-checkout-script";
     script.src = "https://checkout.razorpay.com/v1/checkout.js";
     script.onload = () => resolve(true);
     script.onerror = () => resolve(false);
@@ -116,11 +125,16 @@ function Checkout({ cart, setCart }) {
       }
 
       // 2. Create order on backend (amount always sent in INR rupees, backend converts to paise)
-      const orderRes = await fetch(`${API_BASE}/api/create-order`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: total }),
-      });
+     // 2. Create order on backend 
+const orderRes = await fetch(`${API_BASE}/api/create-order`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ 
+    amount: total, 
+    currencyCode: currency?.code || "INR", // Tells backend exactly how to evaluate the incoming number
+    cartItems: cart.map(i => ({ id: i._id || i.id, qty: i.quantity })) // Good practice for backend verification validation
+  }),
+});
 
       if (!orderRes.ok) {
         setLoading(false);
