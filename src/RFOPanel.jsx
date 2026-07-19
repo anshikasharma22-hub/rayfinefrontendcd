@@ -228,6 +228,7 @@ const PRODUCT_FIELDS = [
   { key: "occasion", label: "Occasion", required: false, type: "occasion" },
   { key: "material", label: "Material", required: false, type: "text" },
   { key: "image", label: "Image URL", required: false, type: "text" },
+  { key: "sku", label: "SKU", required: false, type: "text" },
   { key: "tags", label: "Tags (for auto-detect)", required: false, type: "text" },
 ];
 
@@ -244,6 +245,7 @@ function autoMapHeaders(headers) {
     occasion: ["occasion"],
     material: ["materials", "material"],
     image: ["image1", "image", "imageurl", "mainimage", "photo"],
+    sku: ["sku", "skucode", "productcode", "itemcode"],
     tags: ["tags", "tag", "keywords"],
   };
   for (const field of PRODUCT_FIELDS) {
@@ -256,6 +258,18 @@ function autoMapHeaders(headers) {
 
 function isUSDPriceCSV(headers) {
   return headers.some(h => /currency/i.test(h)) || headers.some(h => /^TITLE$/i.test(h));
+}
+
+// Auto-generate a readable SKU from category + a short random suffix,
+// e.g. "EAR-4F82". Used as a starting suggestion — always editable.
+const SKU_PREFIX = {
+  Earring: "EAR", Necklace: "NCK", Anklet: "ANK", "Gemstone Charm": "GEM",
+  Bangles: "BNG", Bracelet: "BRC", Pendants: "PND", Ring: "RNG",
+};
+function generateSKU(category) {
+  const prefix = SKU_PREFIX[category] || "RFO";
+  const suffix = Math.random().toString(36).slice(2, 6).toUpperCase();
+  return `${prefix}-${suffix}`;
 }
 
 function Toast({ msg, type, onDone }) {
@@ -1304,10 +1318,12 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
   const [editingProduct, setEditingProduct] = useState(null);
   const [editForm, setEditForm] = useState(null);
   const [stockEdits, setStockEdits] = useState({});
+  const [skuEdits, setSkuEdits] = useState({});
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const filtered = products.filter(p => {
     const q = search.toLowerCase();
-    return (!q || p.name?.toLowerCase().includes(q) || p.category?.toLowerCase().includes(q))
+    return (!q || p.name?.toLowerCase().includes(q) || p.category?.toLowerCase().includes(q) || p.sku?.toLowerCase().includes(q))
       && (catF === "All" || p.category?.toLowerCase() === catF.toLowerCase());
   });
 
@@ -1337,7 +1353,6 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
 
   const bulkDelete = async () => {
     if (!selected.size) { showToast("No products selected", "error"); return; }
-    if (!window.confirm(`Delete ${selected.size} product(s)?`)) return;
     let ok = 0, fail = 0;
     for (const id of selected) {
       try { await supabaseQuery(`${SUPABASE_TABLE}?id=eq.${id}`, "DELETE"); ok++; }
@@ -1345,6 +1360,7 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
     }
     setProducts(prev => prev.filter(p => !selected.has(p.id)));
     setSelected(new Set());
+    setConfirmDelete(false);
     if (fail) showToast(`${ok} deleted, ${fail} failed`, fail === selected.size ? "error" : "success");
     else showToast(`${ok} product(s) deleted!`);
   };
@@ -1359,6 +1375,24 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
     } catch (err) {
       showToast("Stock update failed: " + err.message, "error");
     }
+  };
+
+  const saveSku = async (id, newSku) => {
+    const val = (newSku || "").trim().toUpperCase();
+    try {
+      await supabaseQuery(`${SUPABASE_TABLE}?id=eq.${id}`, "PATCH", { sku: val });
+      setProducts(prev => prev.map(p => p.id === id ? { ...p, sku: val } : p));
+      setSkuEdits(prev => { const n = { ...prev }; delete n[id]; return n; });
+      showToast("SKU updated!");
+    } catch (err) {
+      showToast("SKU update failed: " + err.message, "error");
+    }
+  };
+
+  const copySku = (sku) => {
+    if (!sku) return;
+    navigator.clipboard?.writeText(sku);
+    showToast(`Copied "${sku}"`);
   };
 
   const toggleVisibility = async (id, currentVisibility) => {
@@ -1414,9 +1448,9 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
     if (!editForm.name.trim()) { showToast("Name required", "error"); return; }
     if (!editForm.price) { showToast("Price required", "error"); return; }
     try {
-      const row = toDbRow(editForm);
+      const row = { ...toDbRow(editForm), sku: (editForm.sku || "").trim().toUpperCase() };
       await supabaseQuery(`${SUPABASE_TABLE}?id=eq.${editForm.id}`, "PATCH", row);
-      setProducts(prev => prev.map(p => p.id === editForm.id ? { ...editForm } : p));
+      setProducts(prev => prev.map(p => p.id === editForm.id ? { ...editForm, sku: row.sku } : p));
       setEditingProduct(null);
       setEditForm(null);
       showToast("Product updated!");
@@ -1428,7 +1462,7 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
   return (
     <div style={{ animation: "fadeIn .3s ease" }}>
       <div style={{ display: "flex", gap: 10, marginBottom: 16, flexWrap: "wrap" }}>
-        <input className="am-inp" placeholder="Search products…" value={search} onChange={e => setSearch(e.target.value)}
+        <input className="am-inp" placeholder="Search products or SKU…" value={search} onChange={e => setSearch(e.target.value)}
           style={{ flex: 1, minWidth: 180, padding: "10px 14px", border: "1.5px solid #e8e0d8", borderRadius: 10, fontSize: 13, background: "#fff", color: "#2d2018" }} />
         <select className="am-inp" value={catF} onChange={e => setCatF(e.target.value)}
           style={{ padding: "10px 12px", border: "1.5px solid #e8e0d8", borderRadius: 10, fontSize: 13, background: "#fff", color: "#2d2018", minWidth: 140 }}>
@@ -1438,12 +1472,44 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
         <span style={{ alignSelf: "center", fontSize: 12, color: "#c8b8a8", whiteSpace: "nowrap" }}>{filtered.length} items</span>
       </div>
 
+      {/* ── FLOATING BULK-ACTION BAR ──
+          Fixed to the bottom of the viewport so it stays visible while
+          scrolling through a long product table — no more scrolling back
+          up to find the delete button after selecting rows. */}
       {selected.size > 0 && (
-        <div className="am-card" style={{ marginBottom: 14, background: "#fdf5ee", border: "1.5px solid #d4a574", padding: "12px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-          <span style={{ fontSize: 13, fontWeight: 600, color: "#b07a5a" }}>{selected.size} selected</span>
-          <div style={{ display: "flex", gap: 10 }}>
-            <button onClick={() => setSelected(new Set())} style={{ padding: "7px 14px", borderRadius: 8, border: "1px solid #d4a574", background: "#fff", cursor: "pointer", fontSize: 12, color: "#b07a5a", fontFamily: "inherit", fontWeight: 600 }}>Deselect All</button>
-            <button onClick={bulkDelete} style={{ padding: "7px 14px", borderRadius: 8, border: "none", background: "#e07070", cursor: "pointer", fontSize: 12, color: "#fff", fontFamily: "inherit", fontWeight: 600 }}>🗑 Delete Selected</button>
+        <div style={{
+          position: "fixed", left: "50%", bottom: 24, transform: "translateX(-50%)",
+          zIndex: 5000, background: "#2d2018", color: "#fff",
+          borderRadius: 14, padding: "12px 16px", display: "flex", alignItems: "center", gap: 14,
+          boxShadow: "0 12px 40px rgba(0,0,0,0.35)", animation: "slideUp .25s ease",
+          maxWidth: "calc(100vw - 32px)",
+        }}>
+          <span style={{ fontSize: 13, fontWeight: 600, whiteSpace: "nowrap" }}>{selected.size} selected</span>
+          <button onClick={() => setSelected(new Set())}
+            style={{ padding: "8px 14px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.25)", background: "transparent", cursor: "pointer", fontSize: 12, color: "#fff", fontFamily: "inherit", whiteSpace: "nowrap" }}>
+            Clear
+          </button>
+          <button onClick={() => setConfirmDelete(true)}
+            style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: "#e07070", cursor: "pointer", fontSize: 12, color: "#fff", fontFamily: "inherit", fontWeight: 700, whiteSpace: "nowrap" }}>
+            🗑 Delete
+          </button>
+        </div>
+      )}
+
+      {/* ── DELETE CONFIRMATION POPUP ──
+          Stays centered on screen (not in the page flow) until you explicitly
+          confirm or cancel — it won't scroll away or disappear on its own. */}
+      {confirmDelete && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 10001, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}
+          onClick={() => setConfirmDelete(false)}>
+          <div onClick={e => e.stopPropagation()} style={{ background: "#fff", borderRadius: 16, padding: "28px", maxWidth: 360, width: "100%", boxShadow: "0 20px 60px rgba(0,0,0,0.2)", textAlign: "center", animation: "slideUp .25s ease" }}>
+            <div style={{ fontSize: 34, marginBottom: 10 }}>🗑</div>
+            <h3 style={{ fontFamily: "'Playfair Display',serif", fontSize: 19, fontWeight: 400, color: "#2d2018", marginBottom: 8 }}>Delete {selected.size} product{selected.size !== 1 ? "s" : ""}?</h3>
+            <p style={{ fontSize: 13, color: "#b8a898", marginBottom: 22 }}>This can't be undone.</p>
+            <div style={{ display: "flex", gap: 10 }}>
+              <button onClick={() => setConfirmDelete(false)} style={{ flex: 1, padding: "12px", borderRadius: 10, border: "1px solid #e8e0d8", background: "#fff", cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#8a7a6e", fontFamily: "inherit" }}>Cancel</button>
+              <button onClick={bulkDelete} style={{ flex: 1, padding: "12px", borderRadius: 10, border: "none", background: "#e07070", cursor: "pointer", fontSize: 12, fontWeight: 700, color: "#fff", fontFamily: "inherit" }}>Delete</button>
+            </div>
           </div>
         </div>
       )}
@@ -1451,19 +1517,20 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
       <div className="am-card table-wrap" style={{ padding: 0, overflow: "hidden" }}>
         {loading ? <p style={{ padding: 40, textAlign: "center", color: "#c8b8a8", fontFamily: "'Playfair Display',serif", fontSize: 16, fontStyle: "italic" }}>Loading collection…</p> : (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1080 }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1180 }}>
               <thead><tr style={{ background: "#faf7f4" }}>
                 <th style={{ fontSize: 10, color: "#c8b8a8", fontWeight: 700, textAlign: "center", padding: "10px 10px", borderBottom: "1px solid #ede8e3", width: 40 }}>
                   <input type="checkbox" checked={filtered.length > 0 && selected.size === filtered.length}
                     onChange={toggleSelectAll} style={{ accentColor: "#d4a574", width: 16, height: 16, cursor: "pointer" }} />
                 </th>
-                {["Image", "Product", "Category", "Occasion", "Price", "Stock (editable)", "Tags", "Status", "Visibility", ""].map(h => (
+                {["Image", "Product", "SKU", "Category", "Occasion", "Price", "Stock (editable)", "Tags", "Status", "Visibility", ""].map(h => (
                   <th key={h} style={{ fontSize: 10, color: "#c8b8a8", fontWeight: 700, textAlign: "left", padding: "10px 14px", borderBottom: "1px solid #ede8e3", textTransform: "uppercase", letterSpacing: "0.8px", whiteSpace: "nowrap" }}>{h}</th>
                 ))}
               </tr></thead>
               <tbody>
                 {filtered.map(p => {
                   const stockVal = stockEdits[p.id] !== undefined ? stockEdits[p.id] : p.stock;
+                  const skuVal = skuEdits[p.id] !== undefined ? skuEdits[p.id] : (p.sku || "");
                   return (
                     <tr key={p.id} className="am-tr" style={{ borderBottom: "1px solid #f5f0ea", background: selected.has(p.id) ? "#fdf5ee" : "transparent" }}>
                       <td style={{ padding: "10px", textAlign: "center" }}>
@@ -1476,6 +1543,24 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
                       <td style={{ padding: "10px 14px" }}>
                         <div style={{ fontFamily: "'Playfair Display',serif", fontSize: 14, color: "#2d2018" }}>{p.name}</div>
                         {p.material && <div style={{ fontSize: 11, color: "#c8b8a8", marginTop: 1 }}>{p.material}</div>}
+                      </td>
+                      {/* ── NEW: inline editable SKU with copy-to-clipboard ── */}
+                      <td style={{ padding: "10px 14px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <input
+                            value={skuVal}
+                            placeholder="—"
+                            onChange={e => setSkuEdits(prev => ({ ...prev, [p.id]: e.target.value }))}
+                            style={{ width: 90, padding: "5px 8px", border: "1.5px solid #e8e0d8", borderRadius: 6, fontSize: 11, fontFamily: "monospace", fontWeight: 700, color: "#b07a5a", background: "#fff", textTransform: "uppercase" }}
+                          />
+                          {skuEdits[p.id] !== undefined ? (
+                            <button onClick={() => saveSku(p.id, skuEdits[p.id])}
+                              style={{ padding: "5px 8px", background: "linear-gradient(135deg,#d4a574,#b07a5a)", border: "none", borderRadius: 6, color: "#fff", fontSize: 10, cursor: "pointer", fontFamily: "inherit", fontWeight: 700 }}>Save</button>
+                          ) : p.sku ? (
+                            <button onClick={() => copySku(p.sku)} title="Copy SKU"
+                              style={{ padding: "5px 7px", background: "#f0ebe5", border: "none", borderRadius: 6, color: "#8a7a6e", fontSize: 11, cursor: "pointer" }}>📋</button>
+                          ) : null}
+                        </div>
                       </td>
                       {/* ── NEW: inline category select ── */}
                       <td style={{ padding: "10px 14px" }}>
@@ -1566,6 +1651,15 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
                 </div>
               ))}
               <div>
+                <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 5 }}>SKU</label>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <input value={editForm.sku || ""} onChange={e => setEditForm({ ...editForm, sku: e.target.value.toUpperCase() })}
+                    placeholder="e.g. EAR-1234" style={{ flex: 1, padding: "11px 13px", border: "1.5px solid #e8e0d8", borderRadius: 10, fontSize: 13, background: "#faf7f4", color: "#2d2018", fontFamily: "monospace", fontWeight: 700 }} />
+                  <button onClick={() => setEditForm({ ...editForm, sku: generateSKU(editForm.category) })}
+                    title="Auto-generate SKU" style={{ padding: "0 14px", borderRadius: 10, border: "1px solid #d4a574", background: "#fdf5ee", color: "#b07a5a", cursor: "pointer", fontSize: 12, fontWeight: 700, fontFamily: "inherit" }}>↻</button>
+                </div>
+              </div>
+              <div>
                 <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 5 }}>Category</label>
                 <select value={editForm.category || ""} onChange={e => setEditForm({ ...editForm, category: e.target.value })}
                   style={{ width: "100%", padding: "11px 13px", border: "1.5px solid #e8e0d8", borderRadius: 10, fontSize: 13, background: "#faf7f4", color: "#2d2018" }}>
@@ -1610,9 +1704,9 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
   );
 }
 
-// ── ADD PRODUCT PAGE (unchanged) ──────────────
+// ── ADD PRODUCT PAGE ──────────────
 function AddProductPage({ showToast, onSave }) {
-  const blank = { name: "", price: "", originalPrice: "", category: "", occasion: "", stock: "", material: "", description: "", image: "", variants: "", inStock: true, isBestseller: false, isTrending: false, isNew: false, onSale: false, isVisible: true };
+  const blank = { name: "", price: "", originalPrice: "", category: "", occasion: "", stock: "", material: "", description: "", image: "", sku: "", variants: "", inStock: true, isBestseller: false, isTrending: false, isNew: false, onSale: false, isVisible: true };
   const [form, setForm] = useState(blank);
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
@@ -1649,10 +1743,12 @@ function AddProductPage({ showToast, onSave }) {
       price: Number(form.price),
       originalPrice: Number(form.originalPrice) || null,
       stock: Number(form.stock) || 0,
+      sku: (form.sku || "").trim().toUpperCase(),
       variants: form.variants ? form.variants.split(",").map(v => v.trim()) : [],
     };
     try {
-      const savedData = await supabaseQuery(SUPABASE_TABLE, "POST", [toDbRow(product)]);
+      const row = { ...toDbRow(product), sku: product.sku };
+      const savedData = await supabaseQuery(SUPABASE_TABLE, "POST", [row]);
       const saved = Array.isArray(savedData) ? savedData[0] : null;
       showToast("✓ Product saved!");
       onSave({ ...product, id: saved?.id || Date.now() });
@@ -1699,6 +1795,15 @@ function AddProductPage({ showToast, onSave }) {
               <option value="">Select occasion</option>
               {OCCASIONS.map(o => <option key={o} value={o}>{o}</option>)}
             </select>
+          </div>
+          <div>
+            <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 5 }}>SKU</label>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input className="am-inp" placeholder="e.g. EAR-1234" value={form.sku} onChange={e => set("sku", e.target.value.toUpperCase())}
+                style={{ flex: 1, padding: "11px 13px", border: "1.5px solid #e8e0d8", borderRadius: 10, fontSize: 13, background: "#faf7f4", color: "#2d2018", fontFamily: "monospace", fontWeight: 700 }} />
+              <button type="button" onClick={() => set("sku", generateSKU(form.category))} title="Auto-generate from category"
+                style={{ padding: "0 14px", borderRadius: 10, border: "1px solid #d4a574", background: "#fdf5ee", color: "#b07a5a", cursor: "pointer", fontSize: 12, fontWeight: 700, fontFamily: "inherit" }}>↻ Generate</button>
+            </div>
           </div>
           {inp("Material", "material", { placeholder: "e.g. Gold plated, Pearl" })}
           {inp("Variants (comma separated)", "variants", { placeholder: "Gold, Silver, Rose Gold" })}
@@ -1789,6 +1894,10 @@ function BulkImportPage({ showToast, onImport }) {
       const stockVal = parseInt(get("stock")) || 0;
       const imageField = get("image");
       const image = imageField.split(",")[0]?.trim().replace(/^http:\/\//i, "https://")?.split("?")[0] || "";
+      // CSVs (e.g. Etsy export) can list several comma-separated SKUs per row
+      // when a listing has variants — keep only the first as the primary SKU.
+      const skuField = get("sku");
+      const sku = skuField.split(",")[0]?.trim().toUpperCase() || "";
       return {
         _rowNum: i + 2,
         name: title,
@@ -1796,7 +1905,7 @@ function BulkImportPage({ showToast, onImport }) {
         price, originalPrice, stock: stockVal, inStock: stockVal > 0,
         category: get("category") || detected.category || guessCategoryFromTitle(title) || "",
         occasion: get("occasion") || detected.occasion || "",
-        material: get("material"), image,
+        material: get("material"), image, sku,
         isBestseller: detected.isBestseller, isTrending: detected.isTrending, isNew: detected.isNew,
         onSale: !!originalPrice,
       };
@@ -1829,7 +1938,7 @@ function BulkImportPage({ showToast, onImport }) {
 
   const totalRows = useMemo(() => batches.reduce((s, b) => s + b.rows.length, 0), [batches]);
 
-  const getReadyRows = (batch) => batch.rows.map(({ _rowNum, ...row }) => toDbRow(row)).filter(r => r.name && r.price);
+  const getReadyRows = (batch) => batch.rows.map(({ _rowNum, ...row }) => ({ ...toDbRow(row), sku: row.sku || "" })).filter(r => r.name && r.price);
 
   const doImport = async () => {
     const allRows = batches.flatMap(b => getReadyRows(b));
@@ -1861,7 +1970,7 @@ function BulkImportPage({ showToast, onImport }) {
       <div className="am-card" style={{ marginBottom: 16 }}>
         <div style={{ marginBottom: 16 }}>
           <h3 style={{ fontFamily: "'Playfair Display',serif", fontSize: 20, fontWeight: 400, color: "#2d2018", marginBottom: 4 }}>Upload CSV File</h3>
-          <p style={{ fontSize: 12, color: "#b8a898" }}>Drop your CSV — category, occasion, bestseller/trending/sale all auto-detected and fully editable per row before uploading.</p>
+          <p style={{ fontSize: 12, color: "#b8a898" }}>Drop your CSV — category, occasion, SKU, bestseller/trending/sale all auto-detected and fully editable per row before uploading.</p>
         </div>
         <div onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)}
           onDrop={e => { e.preventDefault(); setDragging(false); handleFiles(e.dataTransfer.files); }}
@@ -1942,9 +2051,9 @@ function BatchEditor({ batch, onUpdateBatch, onUpdateRow, onRemoveRow }) {
         </div>
       )}
       <div style={{ overflowX: "auto", borderRadius: 10, border: "1px solid #ede8e3" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1000 }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1080 }}>
           <thead><tr style={{ background: "#faf7f4" }}>
-            {["#", "Image", "Name", "Category", "Occasion", "Price (₹)", "Stock", "Tags", ""].map(h => (
+            {["#", "Image", "Name", "SKU", "Category", "Occasion", "Price (₹)", "Stock", "Tags", ""].map(h => (
               <th key={h} style={{ fontSize: 10, color: "#c8b8a8", fontWeight: 700, textAlign: "left", padding: "9px 10px", borderBottom: "1px solid #ede8e3", textTransform: "uppercase", whiteSpace: "nowrap" }}>{h}</th>
             ))}
           </tr></thead>
@@ -1960,6 +2069,10 @@ function BatchEditor({ batch, onUpdateBatch, onUpdateRow, onRemoveRow }) {
                   <td style={{ padding: "8px 10px", maxWidth: 200 }}>
                     <input value={row.name} onChange={e => onUpdateRow(batch.id, i, { name: e.target.value })}
                       style={{ width: "100%", border: incomplete && !row.name ? "1.5px solid #e07070" : "1px solid #ede8e3", borderRadius: 6, padding: "5px 7px", fontSize: 12, fontFamily: "'Playfair Display',serif", color: "#2d2018", background: "#fff" }} />
+                  </td>
+                  <td style={{ padding: "8px 10px" }}>
+                    <input value={row.sku || ""} onChange={e => onUpdateRow(batch.id, i, { sku: e.target.value.toUpperCase() })}
+                      placeholder="—" style={{ width: 80, border: "1px solid #ede8e3", borderRadius: 6, padding: "5px 7px", fontSize: 11, fontFamily: "monospace", fontWeight: 700, color: "#b07a5a", background: "#fff", textTransform: "uppercase" }} />
                   </td>
                   <td style={{ padding: "8px 10px" }}>
                     <select value={row.category} onChange={e => onUpdateRow(batch.id, i, { category: e.target.value })}
