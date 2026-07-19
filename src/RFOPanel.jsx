@@ -53,10 +53,16 @@ function fromDbRow(r) {
   const stockVal = r.stock || 0;
   return {
     ...r,
-    sku: r.sku ?? r.SKU ?? r.sku_code ?? "",   // add this line, matching whatever key you actually see
     id: r.id,
+    sku: r.sku || r.SKU || r.sku_code || "",
     originalPrice: r.original_price,
-    ...
+    inStock: r.in_stock && stockVal > 0,
+    stock: stockVal,
+    isBestseller: !!r.is_bestseller,
+    isTrending: !!r.is_trending,
+    isNew: !!r.is_new,
+    isVisible: r.is_visible !== false,
+    onSale: !!r.original_price,
   };
 }
 
