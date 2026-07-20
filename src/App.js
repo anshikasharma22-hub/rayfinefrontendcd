@@ -539,19 +539,8 @@ const rating = ratings[(product.name || "").toLowerCase().trim()];
   const inWishlist = wishlist.find(w => w.id === product.id);
   const inCart = cart.find(c => c.id === product.id);
   const discount = product.originalPrice ? Math.round((1 - product.price / product.originalPrice) * 100) : null;
-<div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 16 }}>
-  {[["🔒","Secure Payment"],["↩","Easy Returns"],["✓","Authentic Handcrafted"],["🚚","Ships Worldwide"]].map(([icon,label]) => (
-    <div key={label} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-muted)", background: "var(--cream)", padding: "6px 10px", borderRadius: 20, border: "1px solid var(--border-light)" }}>
-      <span>{icon}</span><span>{label}</span>
-    </div>
-  ))}
-</div>
 
-{product.inStock && product.stock > 0 && product.stock <= 5 && (
-  <p style={{ color: "#c0392b", fontSize: 12, fontWeight: 700, marginBottom: 12 }}>
-    ⚡ Only {product.stock} left in stock — order soon!
-  </p>
-)}
+
   const addToCart = (e) => {
     e.stopPropagation();
     if (!product.inStock) return;
