@@ -172,6 +172,33 @@ function useRecentlyViewed() { return useContext(RecentlyViewedContext); }
 // PRODUCTS CONTEXT — single shared fetch
 // ─────────────────────────────────────────────
 const ProductsContext = createContext({ products: [], loading: true, refetch: () => {} });
+// ── PRODUCT RATINGS CONTEXT — real aggregated review data per product ──
+const ProductRatingsContext = createContext({});
+function useProductRatings() { return useContext(ProductRatingsContext); }
+
+function ProductRatingsProvider({ children }) {
+  const [ratings, setRatings] = useState({});
+  useEffect(() => {
+    fetch("https://rayfinesite-3.onrender.com/api/reviews")
+      .then(res => res.json())
+      .then(data => {
+        const list = Array.isArray(data?.data) ? data.data : [];
+        const grouped = {};
+        list.forEach(r => {
+          const key = (r.product || "").toLowerCase().trim();
+          if (!key) return;
+          if (!grouped[key]) grouped[key] = { sum: 0, count: 0 };
+          grouped[key].sum += r.rating || 5;
+          grouped[key].count += 1;
+        });
+        const out = {};
+        Object.entries(grouped).forEach(([k, v]) => { out[k] = { avg: v.sum / v.count, count: v.count }; });
+        setRatings(out);
+      })
+      .catch(() => {});
+  }, []);
+  return <ProductRatingsContext.Provider value={ratings}>{children}</ProductRatingsContext.Provider>;
+}
 function useProducts() { return useContext(ProductsContext); }
 const CartUIContext = createContext({ openCart: () => {} });
 function useCartUI() { return useContext(CartUIContext); }
@@ -502,6 +529,8 @@ function Navbar({ cart, wishlist, onCartOpen, user }) {
 // ─────────────────────────────────────────────
 
 function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
+ const ratings = useProductRatings();
+const rating = ratings[(product.name || "").toLowerCase().trim()];
   const { currency } = useCurrency();
   const { showToast } = useToast();
   const { openCart } = useCartUI();
@@ -510,7 +539,19 @@ function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
   const inWishlist = wishlist.find(w => w.id === product.id);
   const inCart = cart.find(c => c.id === product.id);
   const discount = product.originalPrice ? Math.round((1 - product.price / product.originalPrice) * 100) : null;
+<div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 16 }}>
+  {[["🔒","Secure Payment"],["↩","Easy Returns"],["✓","Authentic Handcrafted"],["🚚","Ships Worldwide"]].map(([icon,label]) => (
+    <div key={label} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-muted)", background: "var(--cream)", padding: "6px 10px", borderRadius: 20, border: "1px solid var(--border-light)" }}>
+      <span>{icon}</span><span>{label}</span>
+    </div>
+  ))}
+</div>
 
+{product.inStock && product.stock > 0 && product.stock <= 5 && (
+  <p style={{ color: "#c0392b", fontSize: 12, fontWeight: 700, marginBottom: 12 }}>
+    ⚡ Only {product.stock} left in stock — order soon!
+  </p>
+)}
   const addToCart = (e) => {
     e.stopPropagation();
     if (!product.inStock) return;
@@ -572,6 +613,14 @@ function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
       <div className="product-info">
         <h4>{product.name}</h4>
         <p className="product-desc">{product.description?.substring(0, 75)}...</p>
+{rating && (
+  <div style={{ display: "flex", alignItems: "center", gap: 4, marginBottom: 6 }}>
+    <span style={{ color: "#E8B84B", fontSize: 12 }}>
+      {"★".repeat(Math.round(rating.avg))}{"☆".repeat(5 - Math.round(rating.avg))}
+    </span>
+    <span style={{ fontSize: 11, color: "var(--text-light)" }}>({rating.count})</span>
+  </div>
+)}
         {product.variants && (
           <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 10 }}>
             {product.variants.slice(0, 3).map(v => (
@@ -628,7 +677,27 @@ function TrustStrip() {
     </div>
   );
 }
-
+function HeroTrustRow() {
+  const items = [
+    { icon: "🔒", label: "Secure Checkout" },
+    { icon: "↩", label: "Easy Returns" },
+    { icon: "🌍", label: "Worldwide Shipping" },
+  ];
+  return (
+    <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 20 }}>
+      {items.map(i => (
+        <span key={i.label} style={{
+          display: "flex", alignItems: "center", gap: 6,
+          fontSize: 11, fontWeight: 600, letterSpacing: "0.5px",
+          color: "var(--text-muted)", background: "rgba(255,255,255,0.6)",
+          padding: "5px 12px", borderRadius: 20, border: "1px solid var(--border-light)",
+        }}>
+          <span>{i.icon}</span>{i.label}
+        </span>
+      ))}
+    </div>
+  );
+}
 // ─────────────────────────────────────────────
 // PLATFORMS SECTION
 // ─────────────────────────────────────────────
@@ -802,6 +871,18 @@ function TrackOrderPage() {
 
   function BestsellersSection({ cart, setCart, wishlist, setWishlist }) {
   const { products, loading } = useProducts();
+const seen = new Set();
+const products_bestsellers = products.filter(p => {
+  if (!p.inStock || !p.isBestseller) return false;
+  const key = p.name + p.price;
+  if (seen.has(key)) return false;
+  seen.add(key);
+  return true;
+}).slice(0, 10);
+
+
+
+   
  const products_bestsellers = products.filter(p => p.inStock && p.isBestseller).slice(0, 10);
 
   if (products_bestsellers.length === 0 && !loading) return null;
@@ -2543,7 +2624,9 @@ export default function App() {
   return (
     <BrowserRouter>
       <ProductsProvider>
-        <AppInner />
+        <ProductRatingsProvider>
+          <AppInner />
+        </ProductRatingsProvider>
       </ProductsProvider>
     </BrowserRouter>
   );
