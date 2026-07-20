@@ -479,7 +479,20 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
   transform: translateY(-2px);
   box-shadow: 0 8px 25px rgba(196,96,122,0.35);
 }
-
+btn-add-cart {
+  border: 1.5px solid var(--primary);
+  color: var(--primary);
+  font-weight: 700;
+}
+.btn-add-cart:hover:not(:disabled),
+.btn-add-cart.added {
+  color: #fff;
+}
+.btn-add-cart:disabled {
+  border-color: var(--border);
+  color: var(--text-light);
+  cursor: not-allowed;
+}
 /* ── HERO ── */
 .hero {
   position: relative;
@@ -825,7 +838,9 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
   background: linear-gradient(135deg, var(--blush), rgba(255,255,255,0.9));
   box-shadow: 0 6px 20px rgba(196,96,122,0.25);
 }
-
+@media (hover: none) {
+  .eye-btn { opacity: 1; }
+}
 .wishlist-btn {
   position: absolute;
   top: 10px; right: 10px;
