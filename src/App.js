@@ -2733,7 +2733,9 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
       </div>
 
       }
-      
+      </div>
+
+      <div id="reviews">
         <ProductReviews product={product} />
       </div>
 
