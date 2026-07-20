@@ -2419,7 +2419,166 @@ function CustomerAccount({ userAuth }) {
   );
 }
 
+// ─────────────────────────────────────────────
+// PRODUCT PAGE (full detail view)
+// ─────────────────────────────────────────────
+function ProductPage({ cart, setCart, wishlist, setWishlist }) {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { products, loading } = useProducts();
+  const { currency } = useCurrency();
+  const { showToast } = useToast();
+  const { openCart } = useCartUI();
+  const ratings = useProductRatings();
+  const { addViewed } = useRecentlyViewed();
 
+  const product = products.find(p => p.id === id);
+
+  useEffect(() => {
+    if (product) addViewed(product);
+    window.scrollTo(0, 0);
+  }, [product, addViewed]);
+
+  if (loading) {
+    return (
+      <div style={{ textAlign: "center", padding: "120px 20px", fontFamily: "Cormorant Garamond, serif", fontSize: 22, fontStyle: "italic", color: "var(--text-muted)" }}>
+        Loading product...
+      </div>
+    );
+  }
+
+  if (!product) {
+    return (
+      <div style={{ textAlign: "center", padding: "100px 20px" }}>
+        <div style={{ fontSize: 48, marginBottom: 16 }}>💎</div>
+        <p style={{ color: "var(--text-muted)", fontFamily: "Cormorant Garamond, serif", fontSize: 22, fontStyle: "italic", marginBottom: 20 }}>
+          Product not found.
+        </p>
+        <Link to="/shop" className="btn-primary">Back to Shop</Link>
+      </div>
+    );
+  }
+
+  const rating = ratings[(product.name || "").toLowerCase().trim()];
+  const inCart = cart.find(c => c.id === product.id);
+  const inWishlist = wishlist.find(w => w.id === product.id);
+  const discount = product.originalPrice
+    ? Math.round((1 - product.price / product.originalPrice) * 100)
+    : null;
+
+  const addToCart = () => {
+    if (!product.inStock) return;
+    if (inCart) {
+      setCart(cart.map(c => c.id === product.id ? { ...c, quantity: c.quantity + 1 } : c));
+    } else {
+      setCart([...cart, { ...product, quantity: 1 }]);
+    }
+    showToast(`${product.name} added!`, "success");
+    openCart();
+  };
+
+  const toggleWishlist = () => {
+    if (inWishlist) {
+      setWishlist(wishlist.filter(w => w.id !== product.id));
+      showToast("Removed from wishlist", "error");
+    } else {
+      setWishlist([...wishlist, product]);
+      showToast("Added to wishlist ♥", "success");
+    }
+  };
+
+  return (
+    <div className="page-content">
+      <div style={{ maxWidth: 1100, margin: "0 auto", padding: "40px 24px 20px", fontSize: 12, color: "var(--text-muted)" }}>
+        <Link to="/" style={{ color: "var(--text-muted)", textDecoration: "none" }}>Home</Link>
+        {" / "}
+        <Link to="/shop" style={{ color: "var(--text-muted)", textDecoration: "none" }}>Shop</Link>
+        {" / "}
+        <span style={{ color: "var(--text)" }}>{product.name}</span>
+      </div>
+
+      <div
+        style={{
+          maxWidth: 1100, margin: "0 auto", padding: "0 24px 60px",
+          display: "grid", gridTemplateColumns: "1fr 1fr", gap: 48,
+        }}
+        className="product-page-grid"
+      >
+        <div style={{ position: "relative", borderRadius: 12, overflow: "hidden", aspectRatio: "1/1" }}>
+          <LazyImage src={product.image} alt={product.name} eager style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          {!product.inStock && <div className="sale-badge" style={{ background: "#555" }}>Out of Stock</div>}
+          {discount && product.inStock && <div className="sale-badge">-{discount}%</div>}
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column" }}>
+          <p style={{ fontSize: 11, letterSpacing: 2, textTransform: "uppercase", color: "var(--primary)", fontWeight: 700, marginBottom: 10 }}>
+            {product.category}
+          </p>
+          <h1 style={{ fontFamily: "Playfair Display, serif", fontSize: "clamp(26px,3vw,36px)", fontWeight: 400, color: "var(--text)", marginBottom: 10 }}>
+            {product.name}
+          </h1>
+          {rating && <StarRating avg={rating.avg} count={rating.count} size={14} />}
+          <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "14px 0 20px" }}>
+            <span style={{ fontSize: 26, fontWeight: 700, color: "var(--primary)" }}>{formatPrice(product.price, currency)}</span>
+            {product.originalPrice && (
+              <span style={{ fontSize: 16, color: "var(--text-light)", textDecoration: "line-through" }}>
+                {formatPrice(product.originalPrice, currency)}
+              </span>
+            )}
+          </div>
+          <p style={{ fontSize: 14, color: "var(--text-muted)", lineHeight: 1.8, marginBottom: 24 }}>
+            {product.description}
+          </p>
+
+          {product.variants && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 24 }}>
+              {product.variants.map(v => (
+                <span key={v} style={{ fontSize: 11, background: "var(--cream)", padding: "5px 12px", borderRadius: 14, color: "var(--text-muted)", fontWeight: 600 }}>
+                  {v}
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div style={{ display: "flex", gap: 12, marginBottom: 16 }}>
+            <button
+              className="btn-checkout"
+              onClick={addToCart}
+              disabled={!product.inStock}
+              style={{ flex: 1, opacity: product.inStock ? 1 : 0.5 }}
+            >
+              {!product.inStock ? "Out of Stock" : inCart ? "✓ Added — Add More" : "Add to Cart"}
+            </button>
+            <button
+              onClick={toggleWishlist}
+              title="Wishlist"
+              style={{
+                width: 52, border: "1.5px solid var(--border)", background: inWishlist ? "var(--cream)" : "#fff",
+                borderRadius: 6, cursor: "pointer", fontSize: 18,
+              }}
+            >
+              {inWishlist ? "❤️" : "🤍"}
+            </button>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "var(--text-muted)", marginTop: 8 }}>
+            <span>🚚 Free delivery on all orders</span>
+            <span>🔄 Easy exchanges</span>
+            <span>🌍 Ships worldwide to 140+ countries</span>
+          </div>
+        </div>
+      </div>
+
+      <ProductReviews product={product} />
+
+      <style>{`
+        @media (max-width: 768px) {
+          .product-page-grid { grid-template-columns: 1fr !important; }
+        }
+      `}</style>
+    </div>
+  );
+}
 // ─────────────────────────────────────────────
 // APP INNER
 // ─────────────────────────────────────────────
