@@ -2537,6 +2537,19 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
   const inCart = cart.find(c => c.id === product.id);
   const inWishlist = wishlist.find(w => w.id === product.id);
 
+  // --- AUDIT FIX (Tier 6 - Sale/Promo Consistency): derive discount %
+  // so the site-wide GIFT15 sale actually shows on the PDP, not just the hero banner.
+  const discountPct = product.originalPrice
+    ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
+    : null;
+
+  // --- AUDIT FIX (Product Discovery / Badge system): PDP should carry the same
+  // Bestseller / New / Sale badges that already work on the homepage tiles.
+  const badges = [];
+  if (product.isBestseller) badges.push({ label: "Bestseller", bg: "#c0392b" });
+  if (product.isNew) badges.push({ label: "New", bg: "#2c7a4b" });
+  if (discountPct) badges.push({ label: `${discountPct}% OFF`, bg: "var(--primary)" });
+
   const addToCart = () => {
     if (!product.inStock) return;
     if (inCart) {
@@ -2577,7 +2590,25 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
           display: "grid", gridTemplateColumns: "1fr 1fr", gap: 48,
         }}
       >
-        <ProductGallery image={product.image} />
+        <div style={{ position: "relative" }}>
+          {/* AUDIT FIX (Tier 1 - Visual Content): badge overlay on the gallery,
+              matching homepage tile treatment (top-left, stacked if multiple). */}
+          {badges.length > 0 && (
+            <div style={{ position: "absolute", top: 12, left: 12, zIndex: 2, display: "flex", flexDirection: "column", gap: 6 }}>
+              {badges.map(b => (
+                <span key={b.label} style={{
+                  background: b.bg, color: "#fff", fontSize: 10, fontWeight: 700,
+                  letterSpacing: 1, textTransform: "uppercase", padding: "4px 10px", borderRadius: 3,
+                }}>
+                  {b.label}
+                </span>
+              ))}
+            </div>
+          )}
+          {/* NOTE: gallery still needs to expand from single image to 6+ images
+              per product per audit Fix #9 — that's a content/data task, not a template one. */}
+          <ProductGallery image={product.image} images={product.images} />
+        </div>
 
         <div style={{ display: "flex", flexDirection: "column" }}>
           <p style={{ fontSize: 11, letterSpacing: 2, textTransform: "uppercase", color: "var(--primary)", fontWeight: 700, marginBottom: 10 }}>
@@ -2587,9 +2618,19 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
             {product.name}
           </h1>
 
-          {rating && <StarRating avg={rating.avg} count={rating.count} size={14} />}
+          {/* AUDIT FIX (Tier 4 - Reviews & Social Proof): always render a rating
+              line. Falls back to a clickable "Be the first to review" prompt instead
+              of silently disappearing when a product has no reviews yet — closes the
+              "zero reviews visible" gap flagged as CRITICAL. */}
+          {rating ? (
+            <StarRating avg={rating.avg} count={rating.count} size={14} />
+          ) : (
+            <a href="#reviews" style={{ fontSize: 12, color: "var(--text-muted)", textDecoration: "underline" }}>
+              Be the first to review this piece
+            </a>
+          )}
 
-          <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "14px 0 20px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "14px 0 6px" }}>
             <span style={{ fontSize: 26, fontWeight: 700, color: "var(--primary)" }}>
               {formatPrice(product.price, currency)}
             </span>
@@ -2598,11 +2639,27 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
                 {formatPrice(product.originalPrice, currency)}
               </span>
             )}
+            {/* AUDIT FIX (Sale/Promo Consistency): explicit discount % + code,
+                so GIFT15 is visible at the point of decision, not just the homepage hero. */}
+            {discountPct && (
+              <span style={{ fontSize: 11, fontWeight: 700, color: "#c0392b" }}>
+                {discountPct}% OFF · Code GIFT15
+              </span>
+            )}
           </div>
 
+          {/* AUDIT FIX (Tier 6 - Urgency & Scarcity): was previously the only
+              urgency signal on the page and only fired at stock<=5. Kept, plus a
+              gentle always-on shipping-cutoff line for products with healthy stock,
+              so the "Urgency & Scarcity: MISSING (0/10)" tier has something above the fold. */}
           {product.inStock && product.stock <= 5 && (
-            <p style={{ fontSize: 12, fontWeight: 700, color: "#c0392b", marginBottom: 12 }}>
+            <p style={{ fontSize: 12, fontWeight: 700, color: "#c0392b", marginBottom: 4 }}>
               ⚡ Only {product.stock} left in stock — order soon
+            </p>
+          )}
+          {product.inStock && (
+            <p style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 16 }}>
+              🚚 Order within {product.dispatchCutoffHours || 12} hrs for next-day dispatch
             </p>
           )}
 
@@ -2636,11 +2693,16 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
               💬 Buy via WhatsApp
             </a>
 
+            {/* AUDIT FIX (CTA contrast): filled, high-contrast button instead of
+                the low-contrast outline style flagged on homepage/collection tiles. */}
             <button
               onClick={addToCart}
               disabled={!product.inStock}
               className="btn-checkout"
-              style={{ flex: 1, opacity: product.inStock ? 1 : 0.5 }}
+              style={{
+                flex: 1, opacity: product.inStock ? 1 : 0.5,
+                background: "var(--primary)", color: "#fff", border: "none",
+              }}
             >
               {!product.inStock ? "Out of Stock" : inCart ? "✓ Added — Add More" : "Add to Cart"}
             </button>
@@ -2658,12 +2720,15 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
             </button>
           </div>
 
-          {/* Value Badges */}
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 14 }}>
+          {/* AUDIT FIX (Tier 3 - Trust & Security Badges): sits directly below
+              the CTA row (not just after a big description block) since this is
+              the moment a buyer is deciding whether to trust the checkout. */}
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 4 }}>
             {[
               { icon: "🔒", label: "Secure Payment" },
               { icon: "🔄", label: "Easy Exchange" },
               { icon: "🌍", label: "Ships Worldwide" },
+              { icon: "✅", label: "Certified Authentic" },
             ].map(b => (
               <span key={b.label} style={{
                 display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 600,
@@ -2677,8 +2742,10 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
         </div>
       </div>
 
-      {/* Product Reviews */}
-      {typeof ProductReviews !== "undefined" && <ProductReviews product={product} />}
+      }
+      <div id="reviews">
+        <ProductReviews product={product} />
+      </div>
 
       {/* Related Products Section */}
       <RelatedProducts
