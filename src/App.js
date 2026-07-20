@@ -880,16 +880,6 @@ const products_bestsellers = products.filter(p => {
   return true;
 }).slice(0, 10);
 
-
-
-   
- const products_bestsellers = products.filter(p => p.inStock && p.isBestseller).slice(0, 10);
-
-  if (products_bestsellers.length === 0 && !loading) return null;
-
-
-  
-
   return (
     <section style={{
       padding: "60px 0",
