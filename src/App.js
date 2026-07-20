@@ -856,6 +856,15 @@ function TrackOrderPage() {
 // BESTSELLERS SECTION — horizontal scroll
 // ─────────────────────────────────────────────
 // ─────────────────────────────────────────────
+function dedupeProducts(list) {
+  const seen = new Set();
+  return list.filter(p => {
+    const key = `${(p.name || "").trim().toLowerCase()}-${p.price}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
 
   function BestsellersSection({ cart, setCart, wishlist, setWishlist }) {
@@ -1560,199 +1569,193 @@ function ProductReviews({ product }) {
     </div>
   );
 }
-
-
-// ── FULL PRODUCT PAGE ──
-// ── FULL PRODUCT PAGE ──
-function ProductPage({ cart, setCart, wishlist, setWishlist }) {
-  const { id } = useParams();
-  const navigate = useNavigate();
-  const { products, loading } = useProducts();
+unction QuickViewModal({ product, onClose, cart, setCart, wishlist, setWishlist }) {
   const { currency } = useCurrency();
   const { showToast } = useToast();
   const { openCart } = useCartUI();
-  const [selectedVariant, setSelectedVariant] = useState("");
-  const [qty, setQty] = useState(1);
-  const [imgIdx, setImgIdx] = useState(0);
-
-  const product = products.find(p => String(p.id) === String(id));
-
-  useEffect(() => { window.scrollTo(0, 0); }, [id]);
-  useEffect(() => { if (product?.variants?.length) setSelectedVariant(product.variants[0]); }, [product]);
-
-  if (loading) {
-    return <div style={{ padding: "120px 20px", textAlign: "center", color: "var(--text-muted)", fontFamily: "Cormorant Garamond, serif", fontSize: 22, fontStyle: "italic" }}>Loading product...</div>;
-  }
-  if (!product) {
-    return (
-      <div style={{ padding: "120px 20px", textAlign: "center" }}>
-        <p style={{ color: "var(--text-muted)", fontFamily: "Cormorant Garamond, serif", fontSize: 22, fontStyle: "italic", marginBottom: 20 }}>Product not found.</p>
-        <Link to="/shop" className="btn-primary">Back to Shop</Link>
-      </div>
-    );
-  }
-
-  const productId = product.id;
-  const inWishlist = wishlist.find(w => w.id === productId);
-  const inCart = cart.find(c => c.id === productId && c.selectedVariant === selectedVariant);
-  const discount = product.originalPrice ? Math.round((1 - product.price / product.originalPrice) * 100) : null;
-  const images = product.images?.length ? product.images : [product.image];
-
+  const navigate = useNavigate();
+  const ratings = useProductRatings();
+  const rating = ratings[(product.name || "").toLowerCase().trim()];
+  const inCart = cart.find(c => c.id === product.id);
+  const discount = product.originalPrice
+    ? Math.round((1 - product.price / product.originalPrice) * 100)
+    : null;
+ 
   const addToCart = () => {
     if (!product.inStock) return;
-    if (qty < 1) return;
-
     if (inCart) {
-      setCart(cart.map(c =>
-        c.id === productId && c.selectedVariant === selectedVariant
-          ? { ...c, quantity: c.quantity + qty }
-          : c
-      ));
+      setCart(cart.map(c => c.id === product.id ? { ...c, quantity: c.quantity + 1 } : c));
     } else {
-      setCart([...cart, { ...product, id: productId, quantity: qty, selectedVariant }]);
+      setCart([...cart, { ...product, quantity: 1 }]);
     }
+    showToast(`${product.name} added!`, "success");
+    openCart();
+    onClose();
+  };
+ 
+  return (
+    <div
+      onClick={(e) => { e.stopPropagation(); onClose(); }}
+      style={{ position: "fixed", inset: 0, background: "rgba(44,36,24,0.55)", zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, backdropFilter: "blur(4px)" }}
+    >
+      <div
+        onClick={e => e.stopPropagation()}
+        style={{ background: "#fff", width: "min(720px, 100%)", maxHeight: "90vh", overflowY: "auto", borderRadius: 14, display: "grid", gridTemplateColumns: "1fr 1fr", boxShadow: "0 24px 70px rgba(44,36,24,0.25)" }}
+        className="quick-view-grid"
+      >
+        <div style={{ position: "relative", aspectRatio: "1/1" }}>
+          <LazyImage src={product.image} alt={product.name} eager style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          {discount && <div className="sale-badge">-{discount}%</div>}
+        </div>
+        <div style={{ padding: 28, display: "flex", flexDirection: "column" }}>
+          <button onClick={onClose} style={{ alignSelf: "flex-end", background: "none", border: "none", fontSize: 18, cursor: "pointer", color: "var(--text-muted)" }}>✕</button>
+          <p style={{ fontSize: 11, letterSpacing: 2, textTransform: "uppercase", color: "var(--primary)", fontWeight: 700, marginBottom: 8 }}>{product.category}</p>
+          <h2 style={{ fontFamily: "Playfair Display, serif", fontSize: 24, fontWeight: 400, marginBottom: 8 }}>{product.name}</h2>
+          {rating && <StarRating avg={rating.avg} count={rating.count} size={13} />}
+          <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "10px 0 16px" }}>
+            <span style={{ fontSize: 20, fontWeight: 700, color: "var(--primary)" }}>{formatPrice(product.price, currency)}</span>
+            {product.originalPrice && <span style={{ fontSize: 14, color: "var(--text-light)", textDecoration: "line-through" }}>{formatPrice(product.originalPrice, currency)}</span>}
+          </div>
+          <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.7, marginBottom: 20, flex: 1 }}>
+            {product.description?.substring(0, 180)}
+          </p>
+          <div style={{ display: "flex", gap: 10 }}>
+            <button className="btn-checkout" onClick={addToCart} disabled={!product.inStock} style={{ opacity: product.inStock ? 1 : 0.5 }}>
+              {!product.inStock ? "Out of Stock" : inCart ? "✓ Added — Add More" : "Add to Cart"}
+            </button>
+            <button
+              onClick={() => { onClose(); navigate(`/product/${product.id}`); }}
+              style={{ padding: "0 18px", border: "1.5px solid var(--border)", background: "none", borderRadius: 2, fontSize: 11, fontWeight: 700, letterSpacing: 1, cursor: "pointer", color: "var(--text-muted)", whiteSpace: "nowrap" }}
+            >
+              Full Details
+            </button>
+          </div>
+        </div>
+      </div>
+      <style>{`
+        @media (max-width: 640px) {
+          .quick-view-grid { grid-template-columns: 1fr !important; }
+        }
+      `}</style>
+    </div>
+  );
+}
 
-    showToast(`${product.name} added to cart!`, "success");
+// ── FULL PRODUCT PAGE ──
+// ── FULL PRODUCT PAGE ──
+function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
+  const { currency } = useCurrency();
+  const { showToast } = useToast();
+  const { openCart } = useCartUI();
+  const navigate = useNavigate();
+  const ratings = useProductRatings();
+  const [hovered, setHovered] = useState(false);
+  const [quickView, setQuickView] = useState(false);
+ 
+  const rating = ratings[(product.name || "").toLowerCase().trim()];
+  const inWishlist = wishlist.find(w => w.id === product.id);
+  const inCart = cart.find(c => c.id === product.id);
+  const discount = product.originalPrice
+    ? Math.round((1 - product.price / product.originalPrice) * 100)
+    : null;
+ 
+  const addToCart = (e) => {
+    e.stopPropagation();
+    if (!product.inStock) return;
+    if (inCart) {
+      setCart(cart.map(c => c.id === product.id ? { ...c, quantity: c.quantity + 1 } : c));
+    } else {
+      setCart([...cart, { ...product, quantity: 1 }]);
+    }
+    showToast(`${product.name} added!`, "success");
     openCart();
   };
-
-  const toggleWishlist = () => {
+ 
+  const toggleWishlist = (e) => {
+    e.stopPropagation();
     if (inWishlist) {
-      setWishlist(wishlist.filter(w => w.id !== productId));
+      setWishlist(wishlist.filter(w => w.id !== product.id));
       showToast("Removed from wishlist", "error");
     } else {
-      setWishlist([...wishlist, { ...product, id: productId }]);
+      setWishlist([...wishlist, product]);
       showToast("Added to wishlist ♥", "success");
     }
   };
-
+ 
   return (
-    <div className="page-content">
-      <div style={{ maxWidth: 1200, margin: "0 auto", padding: "32px 40px 0" }}>
+    <div
+      className="product-card"
+      onClick={() => navigate(`/product/${product.id}`)}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      style={{ cursor: "pointer", opacity: product.inStock ? 1 : 0.7 }}
+    >
+      <div className="product-img-wrap">
+        <LazyImage src={product.image} alt={product.name} />
+        <button className={`wishlist-btn ${inWishlist ? "active" : ""}`} onClick={toggleWishlist}>
+          {inWishlist ? "❤️" : "🤍"}
+        </button>
         <button
-          onClick={() => navigate(-1)}
-          style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", fontSize: 12, letterSpacing: 1, fontWeight: 600, padding: 0 }}
+          className="eye-btn"
+          onClick={(e) => { e.stopPropagation(); setQuickView(true); }}
+          title="Quick View"
         >
-          ← Back
+          👁
+        </button>
+ 
+        {/* Badge priority: Out of stock > Sale > New > Bestseller — matches audit's
+            requested priority so the most conversion-relevant badge always wins */}
+        {!product.inStock && <div className="sale-badge" style={{ background: "#555" }}>Out of Stock</div>}
+        {discount && product.inStock && <div className="sale-badge">-{discount}%</div>}
+        {!discount && product.isNew && product.inStock && <div className="sale-badge" style={{ background: "#2C2418" }}>✨ New</div>}
+        {!discount && !product.isNew && product.isBestseller && product.inStock && <div className="sale-badge" style={{ background: "#8B6914" }}>⭐ Bestseller</div>}
+ 
+        <div className="product-category-tag">{product.category}</div>
+        {product.inStock && (
+          <button
+            className="quick-add-btn"
+            onClick={addToCart}
+            style={{
+              position: "absolute", bottom: 0, left: 0, right: 0,
+              padding: "12px", background: "rgba(44,36,24,0.9)", color: "#fff",
+              border: "none", cursor: "pointer", fontSize: "11px", fontWeight: 700,
+              letterSpacing: "2px", textTransform: "uppercase",
+              transform: hovered ? "translateY(0)" : "translateY(100%)",
+              transition: "transform 0.3s ease",
+            }}
+          >
+            {inCart ? "✓ Added" : "Quick Add +"}
+          </button>
+        )}
+      </div>
+      <div className="product-info">
+        <h4>{product.name}</h4>
+        {rating && <StarRating avg={rating.avg} count={rating.count} />}
+        <p className="product-desc">{product.description?.substring(0, 75)}...</p>
+        {product.variants && (
+          <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 10 }}>
+            {product.variants.slice(0, 3).map(v => (
+              <span key={v} style={{ fontSize: "10px", background: "var(--cream)", padding: "2px 8px", borderRadius: "10px", color: "var(--text-muted)" }}>{v}</span>
+            ))}
+          </div>
+        )}
+        <div className="price-wrap">
+          <span className="price-current">{formatPrice(product.price, currency)}</span>
+          {product.originalPrice && <span className="price-original">{formatPrice(product.originalPrice, currency)}</span>}
+        </div>
+        <button className={`btn-add-cart ${inCart ? "added" : ""}`} onClick={addToCart} disabled={!product.inStock}>
+          {!product.inStock ? "Out of Stock" : inCart ? "✓ Added to Cart" : "Add to Cart"}
         </button>
       </div>
-
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 56, maxWidth: 1200, margin: "0 auto", padding: "24px 40px 60px" }} className="pdp-grid">
-        {/* ── IMAGE GALLERY ── */}
-        <div>
-          <div className="product-img-wrap" style={{ borderRadius: 12, marginBottom: 12 }}>
-            <LazyImage src={images[imgIdx]} alt={product.name} eager />
-            {discount && <div className="sale-badge">-{discount}%</div>}
-            {!product.inStock && <div className="sale-badge" style={{ background: "#555" }}>Out of Stock</div>}
-            <button
-              onClick={toggleWishlist}
-              className={`wishlist-btn ${inWishlist ? "active" : ""}`}
-              style={{ position: "absolute" }}
-            >
-              {inWishlist ? "❤️" : "🤍"}
-            </button>
-          </div>
-          {images.length > 1 && (
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {images.map((img, i) => (
-                <button
-                  key={i}
-                  onClick={() => setImgIdx(i)}
-                  style={{
-                    width: 64, height: 64, borderRadius: 6, overflow: "hidden", padding: 0,
-                    border: i === imgIdx ? "2px solid var(--primary)" : "1.5px solid var(--border-light)",
-                    cursor: "pointer", background: "none", flexShrink: 0,
-                  }}
-                >
-                  <LazyImage src={img} alt={`${product.name} ${i + 1}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* ── PRODUCT INFO ── */}
-        <div>
-          <p style={{ fontSize: 11, letterSpacing: 2, textTransform: "uppercase", color: "var(--primary)", fontWeight: 700, marginBottom: 10 }}>
-            {product.category}
-          </p>
-          <h1 style={{ fontFamily: "Playfair Display, serif", fontSize: "clamp(26px, 3vw, 38px)", fontWeight: 400, color: "var(--text)", marginBottom: 14, lineHeight: 1.2 }}>
-            {product.name}
-          </h1>
-
-          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20 }}>
-            <span style={{ fontSize: 24, fontWeight: 700, color: "var(--primary)" }}>{formatPrice(product.price, currency)}</span>
-            {product.originalPrice && (
-              <span style={{ fontSize: 15, color: "var(--text-light)", textDecoration: "line-through" }}>{formatPrice(product.originalPrice, currency)}</span>
-            )}
-          </div>
-
-          <p style={{ color: "var(--text-muted)", lineHeight: 1.8, fontSize: 14, marginBottom: 24 }}>
-            {product.description}
-          </p>
-
-          {product.variants?.length > 0 && (
-            <div style={{ marginBottom: 24 }}>
-              <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase", color: "var(--text-muted)", marginBottom: 10 }}>
-                Variant: {selectedVariant}
-              </p>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {product.variants.map(v => (
-                  <button
-                    key={v}
-                    onClick={() => setSelectedVariant(v)}
-                    style={{
-                      padding: "8px 18px", borderRadius: 2, fontSize: 12, fontWeight: 600, cursor: "pointer",
-                      background: v === selectedVariant ? "var(--primary)" : "transparent",
-                      color: v === selectedVariant ? "#fff" : "var(--text-muted)",
-                      border: v === selectedVariant ? "1.5px solid var(--primary)" : "1.5px solid var(--border)",
-                    }}
-                  >
-                    {v}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div style={{ display: "flex", alignItems: "center", gap: 16, marginBottom: 24 }}>
-            <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase", color: "var(--text-muted)" }}>Qty</p>
-            <div className="qty-controls" style={{ marginTop: 0 }}>
-              <button onClick={() => setQty(q => Math.max(1, q - 1))}>−</button>
-              <span>{qty}</span>
-              <button onClick={() => setQty(q => q + 1)}>+</button>
-            </div>
-          </div>
-
-          <div style={{ display: "flex", gap: 12, marginBottom: 14 }}>
-            <button
-              className="btn-checkout"
-              onClick={addToCart}
-              disabled={!product.inStock}
-              style={{ opacity: product.inStock ? 1 : 0.5, cursor: product.inStock ? "pointer" : "not-allowed" }}
-            >
-              {!product.inStock ? "Out of Stock" : inCart ? "✓ Added — Add More" : "Add to Cart"}
-            </button>
-          </div>
-
-          <a
-            href={`https://wa.me/918690666771?text=Hi! I'm interested in ${encodeURIComponent(product.name)} (${formatPrice(product.price, currency)})`}
-            target="_blank"
-            rel="noreferrer"
-            style={{ display: "block", textAlign: "center", padding: 13, background: "#25D366", color: "#fff", borderRadius: 3, fontSize: 10, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", textDecoration: "none" }}
-          >
-            💬 Order via WhatsApp
-          </a>
-        </div>
-      </div>
-
-      <ProductReviews product={product} />
-
-      <style>{`
-        @media (max-width: 768px) {
-          .pdp-grid { grid-template-columns: 1fr !important; padding: 16px 20px 40px !important; gap: 24px !important; }
-        }
-      `}</style>
+ 
+      {quickView && (
+        <QuickViewModal
+          product={product}
+          onClose={() => setQuickView(false)}
+          cart={cart} setCart={setCart}
+          wishlist={wishlist} setWishlist={setWishlist}
+        />
+      )}
     </div>
   );
 }
