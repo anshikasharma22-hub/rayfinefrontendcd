@@ -2433,9 +2433,72 @@ function CustomerAccount({ userAuth }) {
 // ─────────────────────────────────────────────
 // PRODUCT PAGE (full detail view)
 // ─────────────────────────────────────────────
+
+
+// ─────────────────────────────────────────────
+// PRODUCT GALLERY HELPER
+// ─────────────────────────────────────────────
+function ProductGallery({ image }) {
+  const images = (image || "").split(",").map(s => s.trim()).filter(Boolean);
+  const [active, setActive] = useState(0);
+  if (images.length === 0) images.push("");
+
+  return (
+    <div>
+      <div style={{ position: "relative", borderRadius: 12, overflow: "hidden", aspectRatio: "1/1" }}>
+        <LazyImage src={images[active]} alt="" eager style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+      </div>
+      {images.length > 1 && (
+        <div style={{ display: "flex", gap: 8, marginTop: 10, overflowX: "auto" }}>
+          {images.map((img, i) => (
+            <button
+              key={i}
+              onClick={() => setActive(i)}
+              style={{
+                width: 60, height: 60, flexShrink: 0, borderRadius: 6, overflow: "hidden",
+                border: i === active ? "2px solid var(--primary)" : "1.5px solid var(--border-light)",
+                padding: 0, cursor: "pointer", background: "none",
+              }}
+            >
+              <LazyImage src={img} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────
+// RELATED PRODUCTS HELPER
+// ─────────────────────────────────────────────
+function RelatedProducts({ product, cart, setCart, wishlist, setWishlist }) {
+  const { products } = useProducts();
+  const related = products
+    .filter(p => p.id !== product.id && p.category === product.category && p.inStock)
+    .slice(0, 8);
+    
+  if (!related.length) return null;
+
+  return (
+    <div style={{ maxWidth: 1100, margin: "0 auto", padding: "0 24px 60px" }}>
+      <h3 style={{ fontFamily: "Cormorant Garamond, serif", fontSize: 24, marginBottom: 20 }}>You May Also Like</h3>
+      <div style={{ display: "flex", gap: 14, overflowX: "auto" }}>
+        {related.map(p => (
+          <div key={p.id} style={{ minWidth: 200, maxWidth: 200, flexShrink: 0 }}>
+            <ProductCard product={p} cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────
+// MAIN PRODUCT PAGE COMPONENT
+// ─────────────────────────────────────────────
 function ProductPage({ cart, setCart, wishlist, setWishlist }) {
   const { id } = useParams();
-  const navigate = useNavigate();
   const { products, loading } = useProducts();
   const { currency } = useCurrency();
   const { showToast } = useToast();
@@ -2473,14 +2536,7 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
   const rating = ratings[(product.name || "").toLowerCase().trim()];
   const inCart = cart.find(c => c.id === product.id);
   const inWishlist = wishlist.find(w => w.id === product.id);
-  const discount = product.originalPrice
-    ? Math.round((1 - product.price / product.originalPrice) * 100)
-    : null;
-{product.inStock && product.stock <= 5 && (
-  <p style={{ fontSize: 12, fontWeight: 700, color: "#c0392b", marginBottom: 12 }}>
-    ⚡ Only {product.stock} left in stock — order soon
-  </p>
-)}
+
   const addToCart = () => {
     if (!product.inStock) return;
     if (inCart) {
@@ -2504,6 +2560,7 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
 
   return (
     <div className="page-content">
+      {/* Breadcrumb */}
       <div style={{ maxWidth: 1100, margin: "0 auto", padding: "40px 24px 20px", fontSize: 12, color: "var(--text-muted)" }}>
         <Link to="/" style={{ color: "var(--text-muted)", textDecoration: "none" }}>Home</Link>
         {" / "}
@@ -2512,42 +2569,15 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
         <span style={{ color: "var(--text)" }}>{product.name}</span>
       </div>
 
+      {/* Product Main Grid */}
       <div
+        className="product-page-grid"
         style={{
           maxWidth: 1100, margin: "0 auto", padding: "0 24px 60px",
           display: "grid", gridTemplateColumns: "1fr 1fr", gap: 48,
         }}
-       // In ProductPage, replace the single image block with:
-function ProductGallery({ image }) {
-  const images = (image || "").split(",").map(s => s.trim()).filter(Boolean);
-  const [active, setActive] = useState(0);
-  if (images.length === 0) images.push("");
-
-  return (
-    <div>
-      <div style={{ position: "relative", borderRadius: 12, overflow: "hidden", aspectRatio: "1/1" }}>
-        <LazyImage src={images[active]} alt="" eager style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-      </div>
-      {images.length > 1 && (
-        <div style={{ display: "flex", gap: 8, marginTop: 10, overflowX: "auto" }}>
-          {images.map((img, i) => (
-            <button
-              key={i}
-              onClick={() => setActive(i)}
-              style={{
-                width: 60, height: 60, flexShrink: 0, borderRadius: 6, overflow: "hidden",
-                border: i === active ? "2px solid var(--primary)" : "1.5px solid var(--border-light)",
-                padding: 0, cursor: "pointer", background: "none",
-              }}
-            >
-              <LazyImage src={img} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
+      >
+        <ProductGallery image={product.image} />
 
         <div style={{ display: "flex", flexDirection: "column" }}>
           <p style={{ fontSize: 11, letterSpacing: 2, textTransform: "uppercase", color: "var(--primary)", fontWeight: 700, marginBottom: 10 }}>
@@ -2556,15 +2586,26 @@ function ProductGallery({ image }) {
           <h1 style={{ fontFamily: "Playfair Display, serif", fontSize: "clamp(26px,3vw,36px)", fontWeight: 400, color: "var(--text)", marginBottom: 10 }}>
             {product.name}
           </h1>
+
           {rating && <StarRating avg={rating.avg} count={rating.count} size={14} />}
+
           <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "14px 0 20px" }}>
-            <span style={{ fontSize: 26, fontWeight: 700, color: "var(--primary)" }}>{formatPrice(product.price, currency)}</span>
+            <span style={{ fontSize: 26, fontWeight: 700, color: "var(--primary)" }}>
+              {formatPrice(product.price, currency)}
+            </span>
             {product.originalPrice && (
               <span style={{ fontSize: 16, color: "var(--text-light)", textDecoration: "line-through" }}>
                 {formatPrice(product.originalPrice, currency)}
               </span>
             )}
           </div>
+
+          {product.inStock && product.stock <= 5 && (
+            <p style={{ fontSize: 12, fontWeight: 700, color: "#c0392b", marginBottom: 12 }}>
+              ⚡ Only {product.stock} left in stock — order soon
+            </p>
+          )}
+
           <p style={{ fontSize: 14, color: "var(--text-muted)", lineHeight: 1.8, marginBottom: 24 }}>
             {product.description}
           </p>
@@ -2579,27 +2620,37 @@ function ProductGallery({ image }) {
             </div>
           )}
 
-          <div style={{ display: "flex", gap: 12, marginBottom: 16 }}>
-            <button
-              className="btn-checkout"
+          {/* Action Buttons */}
+          <div style={{ display: "flex", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
+            <a
+              href={`https://wa.me/918690666771?text=${encodeURIComponent(`Hi, I'm interested in ${product.name} (${formatPrice(product.price, currency)})`)}`}
+              target="_blank"
+              rel="noreferrer"
+              style={{
+                flex: 1, textAlign: "center", padding: "14px", background: "#25D366",
+                color: "#fff", borderRadius: 4, fontSize: 11, fontWeight: 700,
+                letterSpacing: 2, textTransform: "uppercase", textDecoration: "none",
+                display: "inline-flex", alignItems: "center", justifyContent: "center"
+              }}
+            >
+              💬 Buy via WhatsApp
+            </a>
 
-href={`https://wa.me/918690666771?text=${encodeURIComponent(`Hi, I'm interested in ${product.name} (${formatPrice(product.price, currency)})`)}`}
-  target="_blank" rel="noreferrer"
-  style={{ flex: 1, textAlign: "center", padding: "14px", background: "#25D366", color: "#fff", borderRadius: 2, fontSize: 11, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase" }}
->
-  💬 Buy via WhatsApp
-</a>
+            <button
               onClick={addToCart}
               disabled={!product.inStock}
+              className="btn-checkout"
               style={{ flex: 1, opacity: product.inStock ? 1 : 0.5 }}
             >
               {!product.inStock ? "Out of Stock" : inCart ? "✓ Added — Add More" : "Add to Cart"}
             </button>
+
             <button
               onClick={toggleWishlist}
               title="Wishlist"
               style={{
-                width: 52, border: "1.5px solid var(--border)", background: inWishlist ? "var(--cream)" : "#fff",
+                width: 52, height: 48, border: "1.5px solid var(--border)",
+                background: inWishlist ? "var(--cream)" : "#fff",
                 borderRadius: 6, cursor: "pointer", fontSize: 18,
               }}
             >
@@ -2607,43 +2658,37 @@ href={`https://wa.me/918690666771?text=${encodeURIComponent(`Hi, I'm interested 
             </button>
           </div>
 
-         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 14 }}>
-  {[
-    { icon: "🔒", label: "Secure Payment" },
-    { icon: "🔄", label: "Easy Exchange" },
-    { icon: "🌍", label: "Ships Worldwide" },
-  ].map(b => (
-    <span key={b.label} style={{
-      display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 600,
-      color: "var(--text-muted)", background: "var(--blush)", padding: "6px 12px",
-      borderRadius: 20, border: "1px solid var(--border-light)",
-    }}>
-      {b.icon} {b.label}
-    </span>
-  ))}
-</div>
-
-      <ProductReviews product={product} />
-function RelatedProducts({ product, cart, setCart, wishlist, setWishlist }) {
-  const { products } = useProducts();
-  const related = products
-    .filter(p => p.id !== product.id && p.category === product.category && p.inStock)
-    .slice(0, 8);
-  if (!related.length) return null;
-
-  return (
-    <div style={{ maxWidth: 1100, margin: "0 auto", padding: "0 24px 60px" }}>
-      <h3 style={{ fontFamily: "Cormorant Garamond, serif", fontSize: 24, marginBottom: 20 }}>You May Also Like</h3>
-      <div style={{ display: "flex", gap: 14, overflowX: "auto" }}>
-        {related.map(p => (
-          <div key={p.id} style={{ minWidth: 200, maxWidth: 200, flexShrink: 0 }}>
-            <ProductCard product={p} cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />
+          {/* Value Badges */}
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 14 }}>
+            {[
+              { icon: "🔒", label: "Secure Payment" },
+              { icon: "🔄", label: "Easy Exchange" },
+              { icon: "🌍", label: "Ships Worldwide" },
+            ].map(b => (
+              <span key={b.label} style={{
+                display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 600,
+                color: "var(--text-muted)", background: "var(--blush)", padding: "6px 12px",
+                borderRadius: 20, border: "1px solid var(--border-light)",
+              }}>
+                {b.icon} {b.label}
+              </span>
+            ))}
           </div>
-        ))}
+        </div>
       </div>
-    </div>
-  );
-}
+
+      {/* Product Reviews */}
+      {typeof ProductReviews !== "undefined" && <ProductReviews product={product} />}
+
+      {/* Related Products Section */}
+      <RelatedProducts
+        product={product}
+        cart={cart}
+        setCart={setCart}
+        wishlist={wishlist}
+        setWishlist={setWishlist}
+      />
+
       <style>{`
         @media (max-width: 768px) {
           .product-page-grid { grid-template-columns: 1fr !important; }
