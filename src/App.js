@@ -1585,17 +1585,7 @@ function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
     showToast(`${product.name} added!`, "success");
     openCart();
   };
- const applySaleToAll = async (discountPct) => {
-  const updates = products.filter(p => !p.onSale).map(p => ({
-    id: p.id,
-    original_price: Math.round(p.price / (1 - discountPct / 100)),
-  }));
-  for (const u of updates) {
-    await supabaseQuery(`${SUPABASE_TABLE}?id=eq.${u.id}`, "PATCH", { original_price: u.original_price });
-  }
-  showToast(`Sale applied to ${updates.length} products`);
-  loadProducts();
-};
+ 
  
   const toggleWishlist = (e) => {
     e.stopPropagation();
@@ -2743,7 +2733,7 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
       </div>
 
       }
-      <div id="reviews">
+      
         <ProductReviews product={product} />
       </div>
 
