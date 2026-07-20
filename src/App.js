@@ -2732,13 +2732,8 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
         </div>
       </div>
 
-      }
-      </div>
-
-      <div id="reviews">
-        <ProductReviews product={product} />
-      </div>
-
+      
+     
       {/* Related Products Section */}
       <RelatedProducts
         product={product}
