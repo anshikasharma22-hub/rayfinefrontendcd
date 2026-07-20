@@ -479,19 +479,40 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
   transform: translateY(-2px);
   box-shadow: 0 8px 25px rgba(196,96,122,0.35);
 }
-btn-add-cart {
-  border: 1.5px solid var(--primary);
-  color: var(--primary);
-  font-weight: 700;
-}
-.btn-add-cart:hover:not(:disabled),
-.btn-add-cart.added {
+
+.btn-add-cart {
+  width: 100%;
+  padding: 9px;
+  background: linear-gradient(135deg, var(--primary), #D47A91);
+  border: none;
+  border-radius: 2px;
   color: #fff;
+  font-family: 'DM Sans', sans-serif;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 2.5px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  height: 36px;
+  flex-shrink: 0;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 3px 10px rgba(196,96,122,0.25);
+}
+.btn-add-cart:hover {
+  background: linear-gradient(135deg, #D47A91, var(--primary));
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(196,96,122,0.35);
+}
+.btn-add-cart.added {
+  background: linear-gradient(135deg, #2C2418, #4a3d2a);
 }
 .btn-add-cart:disabled {
-  border-color: var(--border);
+  background: var(--border);
   color: var(--text-light);
   cursor: not-allowed;
+  box-shadow: none;
 }
 /* ── HERO ── */
 .hero {
