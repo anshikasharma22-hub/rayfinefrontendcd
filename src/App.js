@@ -523,111 +523,24 @@ function Navbar({ cart, wishlist, onCartOpen, user }) {
 }
 
 
-
 // ─────────────────────────────────────────────
-// PRODUCT CARD
+// STAR RATING (small reusable display)
 // ─────────────────────────────────────────────
-
-function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
- const ratings = useProductRatings();
-const rating = ratings[(product.name || "").toLowerCase().trim()];
-  const { currency } = useCurrency();
-  const { showToast } = useToast();
-  const { openCart } = useCartUI();
-  const navigate = useNavigate();
-  const [hovered, setHovered] = useState(false);
-  const inWishlist = wishlist.find(w => w.id === product.id);
-  const inCart = cart.find(c => c.id === product.id);
-  const discount = product.originalPrice ? Math.round((1 - product.price / product.originalPrice) * 100) : null;
-
-
-  const addToCart = (e) => {
-    e.stopPropagation();
-    if (!product.inStock) return;
-    if (inCart) {
-      setCart(cart.map(c => c.id === product.id ? { ...c, quantity: c.quantity + 1 } : c));
-    } else {
-      setCart([...cart, { ...product, quantity: 1 }]);
-    }
-    showToast(`${product.name} added!`, "success");
-    openCart();
-  };
-
-  const toggleWishlist = (e) => {
-    e.stopPropagation();
-    if (inWishlist) {
-      setWishlist(wishlist.filter(w => w.id !== product.id));
-      showToast("Removed from wishlist", "error");
-    } else {
-      setWishlist([...wishlist, product]);
-      showToast("Added to wishlist ♥", "success");
-    }
-  };
-
+function StarRating({ avg = 0, count = 0, size = 12 }) {
+  if (!avg) return null;
+  const rounded = Math.round(avg);
   return (
-    <div
-      className="product-card"
-      onClick={() => navigate(`/product/${product.id}`)}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      style={{ cursor: "pointer", opacity: product.inStock ? 1 : 0.7 }}
-    >
-      <div className="product-img-wrap">
-        <LazyImage src={product.image} alt={product.name} />
-        <button className={`wishlist-btn ${inWishlist ? "active" : ""}`} onClick={toggleWishlist}>
-          {inWishlist ? "❤️" : "🤍"}
-        </button>
-        {!product.inStock && <div className="sale-badge" style={{ background: "#555" }}>Out of Stock</div>}
-        {discount && product.inStock && <div className="sale-badge">-{discount}%</div>}
-        {product.isNew && product.inStock && !discount && <div className="sale-badge" style={{ background: "#2C2418" }}>✨ New</div>}
-        {product.isBestseller && product.inStock && !discount && !product.isNew && <div className="sale-badge" style={{ background: "#8B6914" }}>⭐ Bestseller</div>}
-        <div className="product-category-tag">{product.category}</div>
-        {product.inStock && (
-          <button
-            className="quick-add-btn"
-            onClick={addToCart}
-            style={{
-              position: "absolute", bottom: 0, left: 0, right: 0,
-              padding: "12px", background: "rgba(44,36,24,0.9)", color: "#fff",
-              border: "none", cursor: "pointer", fontSize: "11px", fontWeight: 700,
-              letterSpacing: "2px", textTransform: "uppercase",
-              transform: hovered ? "translateY(0)" : "translateY(100%)",
-              transition: "transform 0.3s ease",
-            }}
-          >
-            {inCart ? "✓ Added" : "Quick Add +"}
-          </button>
-        )}
-      </div>
-      <div className="product-info">
-        <h4>{product.name}</h4>
-        <p className="product-desc">{product.description?.substring(0, 75)}...</p>
-{rating && (
-  <div style={{ display: "flex", alignItems: "center", gap: 4, marginBottom: 6 }}>
-    <span style={{ color: "#E8B84B", fontSize: 12 }}>
-      {"★".repeat(Math.round(rating.avg))}{"☆".repeat(5 - Math.round(rating.avg))}
-    </span>
-    <span style={{ fontSize: 11, color: "var(--text-light)" }}>({rating.count})</span>
-  </div>
-)}
-        {product.variants && (
-          <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 10 }}>
-            {product.variants.slice(0, 3).map(v => (
-              <span key={v} style={{ fontSize: "10px", background: "var(--cream)", padding: "2px 8px", borderRadius: "10px", color: "var(--text-muted)" }}>{v}</span>
-            ))}
-          </div>
-        )}
-        <div className="price-wrap">
-          <span className="price-current">{formatPrice(product.price, currency)}</span>
-          {product.originalPrice && <span className="price-original">{formatPrice(product.originalPrice, currency)}</span>}
-        </div>
-        <button className={`btn-add-cart ${inCart ? "added" : ""}`} onClick={addToCart} disabled={!product.inStock}>
-          {!product.inStock ? "Out of Stock" : inCart ? "✓ Added to Cart" : "Add to Cart"}
-        </button>
-      </div>
+    <div style={{ display: "flex", alignItems: "center", gap: 4, marginBottom: 6 }}>
+      <span style={{ color: "#E8B84B", fontSize: size, letterSpacing: 1 }}>
+        {"★".repeat(rounded)}{"☆".repeat(5 - rounded)}
+      </span>
+      {count > 0 && (
+        <span style={{ fontSize: size - 1, color: "var(--text-light)" }}>({count})</span>
+      )}
     </div>
   );
 }
+
 // ─────────────────────────────────────────────
 // SECTION DIVIDER
 // ─────────────────────────────────────────────
@@ -743,6 +656,7 @@ function HeroSlider() {
         </div>
         <h1 key={current + "h1"}>{slide.title[0]}<br /><span>{slide.title[1]}</span></h1>
         <p className="hero-desc" key={current + "desc"}>{slide.desc}</p>
+        <HeroTrustRow />
         <div className="hero-btns" key={current + "btns"}>
           <Link to="/shop" className="btn-primary">Explore Collection</Link>
           <Link to="/about" className="btn-outline">Our Story</Link>
@@ -869,14 +783,9 @@ function dedupeProducts(list) {
 
   function BestsellersSection({ cart, setCart, wishlist, setWishlist }) {
   const { products, loading } = useProducts();
-const seen = new Set();
-const products_bestsellers = products.filter(p => {
-  if (!p.inStock || !p.isBestseller) return false;
-  const key = p.name + p.price;
-  if (seen.has(key)) return false;
-  seen.add(key);
-  return true;
-}).slice(0, 10);
+  const products_bestsellers = dedupeProducts(
+    products.filter(p => p.inStock && p.isBestseller)
+  ).slice(0, 10);
 
   return (
     <section style={{
@@ -1468,8 +1377,9 @@ useEffect(() => {
 // ─────────────────────────────────────────────
 function TrendingSection({ cart, setCart, wishlist, setWishlist }) {
   const { products, loading } = useProducts();
-  const featured = products
-  .filter(p => p.inStock && p.isTrending)
+  const featured = dedupeProducts(
+    products.filter(p => p.inStock && p.isTrending)
+  )
   .map((p, i) => ({ ...p, isNew: i < 4 }))
   .slice(0, 8);
   
@@ -1569,7 +1479,11 @@ function ProductReviews({ product }) {
     </div>
   );
 }
-unction QuickViewModal({ product, onClose, cart, setCart, wishlist, setWishlist }) {
+
+// ─────────────────────────────────────────────
+// QUICK VIEW MODAL
+// ─────────────────────────────────────────────
+function QuickViewModal({ product, onClose, cart, setCart, wishlist, setWishlist }) {
   const { currency } = useCurrency();
   const { showToast } = useToast();
   const { openCart } = useCartUI();
@@ -1641,8 +1555,9 @@ unction QuickViewModal({ product, onClose, cart, setCart, wishlist, setWishlist 
   );
 }
 
-// ── FULL PRODUCT PAGE ──
-// ── FULL PRODUCT PAGE ──
+// ─────────────────────────────────────────────
+// PRODUCT CARD (single source of truth — badges, ratings, wishlist, quick view)
+// ─────────────────────────────────────────────
 function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
   const { currency } = useCurrency();
   const { showToast } = useToast();
@@ -1703,8 +1618,7 @@ function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
           👁
         </button>
  
-        {/* Badge priority: Out of stock > Sale > New > Bestseller — matches audit's
-            requested priority so the most conversion-relevant badge always wins */}
+        {/* Badge priority: Out of stock > Sale > New > Bestseller */}
         {!product.inStock && <div className="sale-badge" style={{ background: "#555" }}>Out of Stock</div>}
         {discount && product.inStock && <div className="sale-badge">-{discount}%</div>}
         {!discount && product.isNew && product.inStock && <div className="sale-badge" style={{ background: "#2C2418" }}>✨ New</div>}
