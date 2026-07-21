@@ -2772,6 +2772,7 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
     </div>
   );
 }
+}
 // ─────────────────────────────────────────────
 // APP INNER
 // ─────────────────────────────────────────────
