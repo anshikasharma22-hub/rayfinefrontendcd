@@ -1,3 +1,6 @@
+
+
+
 import React, { useEffect, useState, useCallback, createContext, useContext, useRef } from "react";
 import {BrowserRouter,Routes, Route, Link,Navigate, useLocation, useSearchParams, useNavigate, useParams } from "react-router-dom";
 import "./App.css";
@@ -783,10 +786,23 @@ function dedupeProducts(list) {
 
   function BestsellersSection({ cart, setCart, wishlist, setWishlist }) {
   const { products, loading } = useProducts();
-  const products_bestsellers = dedupeProducts(
-    products.filter(p => p.inStock && p.isBestseller)
-  ).slice(0, 10);
+  const MIN_TILES = 6;
 
+  let products_bestsellers = dedupeProducts(
+    products.filter(p => p.inStock && p.isBestseller)
+  );
+
+  // Fallback: top up with other in-stock products (trending first, then anything)
+  // so the section never renders half-empty if fewer items are tagged "Bestseller".
+  if (products_bestsellers.length < MIN_TILES) {
+    const usedIds = new Set(products_bestsellers.map(p => p.id));
+    const fillers = dedupeProducts(
+      products.filter(p => p.inStock && !usedIds.has(p.id))
+    ).sort((a, b) => (b.isTrending === a.isTrending ? 0 : b.isTrending ? 1 : -1));
+    products_bestsellers = [...products_bestsellers, ...fillers].slice(0, MIN_TILES);
+  } else {
+    products_bestsellers = products_bestsellers.slice(0, 10);
+  }
   return (
     <section style={{
       padding: "60px 0",
@@ -2669,7 +2685,7 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
 
           {/* Action Buttons */}
           <div style={{ display: "flex", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
-            <a
+            
               href={`https://wa.me/918690666771?text=${encodeURIComponent(`Hi, I'm interested in ${product.name} (${formatPrice(product.price, currency)})`)}`}
               target="_blank"
               rel="noreferrer"
@@ -2732,8 +2748,6 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
         </div>
       </div>
 
-      
-     
       {/* Related Products Section */}
       <RelatedProducts
         product={product}
@@ -2742,6 +2756,13 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
         wishlist={wishlist}
         setWishlist={setWishlist}
       />
+
+      {/* AUDIT FIX (Tier 4 - Reviews & Social Proof): ProductReviews component
+          already existed in the file but was never mounted on the PDP, so the
+          "Be the first to review this piece" link above had nowhere to go. */}
+      <div id="reviews">
+        <ProductReviews product={product} />
+      </div>
 
       <style>{`
         @media (max-width: 768px) {
