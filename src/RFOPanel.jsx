@@ -1159,6 +1159,86 @@ function SkuImportPage({ products, setProducts, showToast }) {
     </div>
   );
 }
+// ── TITLE CLEANUP — finds SEO-stacked titles (e.g. "Gold Polki Stud
+// Earrings | Kundan Stud Earrings | Kunda...") and lets you pick a clean
+// name in one click, moving the rest into the description as keywords.
+function cleanTitleSuggestion(name = "") {
+  const parts = name.split("|").map(s => s.trim()).filter(Boolean);
+  if (parts.length <= 1) return { clean: name, extras: [] };
+  // Prefer the shortest non-trivial segment as the clean product name
+  const sorted = [...parts].sort((a, b) => a.length - b.length);
+  const clean = sorted.find(p => p.length >= 8) || parts[0];
+  const extras = parts.filter(p => p !== clean);
+  return { clean, extras };
+}
+
+function TitleCleanupPage({ products, setProducts, showToast }) {
+  const stacked = products.filter(p => (p.name || "").includes("|"));
+  const [edits, setEdits] = useState({}); // id -> { name }
+
+  const applyOne = async (p) => {
+    const { clean, extras } = cleanTitleSuggestion(p.name);
+    const finalName = edits[p.id]?.name?.trim() || clean;
+    const keywordNote = extras.length ? `\n\nAlso known as: ${extras.join(", ")}` : "";
+    try {
+      await supabaseQuery(`${SUPABASE_TABLE}?id=eq.${p.id}`, "PATCH", {
+        name: finalName,
+        description: (p.description || "") + keywordNote,
+      });
+      setProducts(prev => prev.map(x => x.id === p.id ? { ...x, name: finalName, description: (x.description || "") + keywordNote } : x));
+      showToast("✓ Title cleaned!");
+    } catch (err) {
+      showToast("Failed: " + err.message, "error");
+    }
+  };
+
+  return (
+    <div style={{ maxWidth: 900, margin: "0 auto", animation: "fadeIn .3s ease" }}>
+      <div className="am-card" style={{ marginBottom: 16 }}>
+        <h3 style={{ fontFamily: "'Playfair Display',serif", fontSize: 20, fontWeight: 400, color: "#2d2018", marginBottom: 6 }}>
+          Clean Up SEO-Stacked Titles
+        </h3>
+        <p style={{ fontSize: 12, color: "#b8a898" }}>
+          Found {stacked.length} product{stacked.length !== 1 ? "s" : ""} with "|" stacked keywords in the name.
+          Suggested clean name is pre-filled — edit if needed, then apply. The rest gets saved into the description as searchable keywords.
+        </p>
+      </div>
+
+      {stacked.length === 0 ? (
+        <p style={{ textAlign: "center", color: "#c8b8a8", padding: 40 }}>🎉 No stacked titles found — all clean!</p>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {stacked.map(p => {
+            const { clean, extras } = cleanTitleSuggestion(p.name);
+            const val = edits[p.id]?.name ?? clean;
+            return (
+              <div key={p.id} className="am-card" style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
+                <img src={p.image || "https://placehold.co/50x50"} alt="" style={{ width: 50, height: 50, objectFit: "cover", borderRadius: 8, flexShrink: 0 }} />
+                <div style={{ flex: 1 }}>
+                  <p style={{ fontSize: 11, color: "#c8b8a8", marginBottom: 6, wordBreak: "break-word" }}>
+                    Original: <span style={{ color: "#8a7a6e" }}>{p.name}</span>
+                  </p>
+                  <input
+                    value={val}
+                    onChange={e => setEdits(prev => ({ ...prev, [p.id]: { name: e.target.value } }))}
+                    style={{ width: "100%", padding: "9px 12px", border: "1.5px solid #e8e0d8", borderRadius: 8, fontSize: 13, fontFamily: "'Playfair Display',serif", color: "#2d2018", marginBottom: 6 }}
+                  />
+                  {extras.length > 0 && (
+                    <p style={{ fontSize: 11, color: "#b8a898" }}>Will move to description: {extras.join(", ")}</p>
+                  )}
+                </div>
+                <button onClick={() => applyOne(p)} className="am-btn-pri"
+                  style={{ padding: "9px 16px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 11, fontWeight: 700, fontFamily: "inherit", whiteSpace: "nowrap" }}>
+                  ✓ Apply
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 // ── MAIN EXPORT ───────────────────────────────
 export default function RFOAdmin() {
   const [authed, setAuthed] = useState(() => sessionStorage.getItem("rfo_auth") === "yes");
