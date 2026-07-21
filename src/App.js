@@ -2685,7 +2685,7 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
 
           {/* Action Buttons */}
           <div style={{ display: "flex", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
-            
+            <a
               href={`https://wa.me/918690666771?text=${encodeURIComponent(`Hi, I'm interested in ${product.name} (${formatPrice(product.price, currency)})`)}`}
               target="_blank"
               rel="noreferrer"
