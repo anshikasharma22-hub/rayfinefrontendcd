@@ -134,13 +134,14 @@ const NAV = [
   { id: "add", icon: "＋", label: "Add Product" },
   { id: "bulk", icon: "⊞", label: "Bulk Upload" },
   { id: "sku-import", icon: "🔖", label: "Import SKUs" },
+  { id: "title-cleanup", icon: "🧹", label: "Clean Titles" },
+  { id: "hero", icon: "🖼", label: "Hero Banner" },
   { id: "coupons", icon: "🏷", label: "Coupons" },
   { id: "occasions", icon: "✿", label: "Shop by Occasion" },
   { id: "categories", icon: "◉", label: "Shop by Category" },
   { id: "orders", icon: "◻", label: "Orders" },
   { id: "tracking", icon: "◎", label: "Order Tracking" },
 ];
-
 const TAG_TO_CATEGORY = {
   earring: "Earring", jhumka: "Earring", stud_earring: "Earring", dangle_earring: "Earring", ear_stud: "Earring", hoop: "Earring", chandbali: "Earring",
   necklace: "Necklace", choker: "Necklace", locket: "Necklace", pendant: "Pendants", pendent: "Pendants", haar: "Necklace",
@@ -915,17 +916,7 @@ function CategoryManagerPage({ showToast }) {
   );
 }
 
-// ── COUPONS PAGE (NEW) ─────────────────────────
-// Needs a `coupons` table in Supabase. Run this once in the Supabase SQL editor:
-//
-// create table if not exists coupons (
-//   id bigint generated always as identity primary key,
-//   code text unique not null,
-//   discount_type text not null default 'percent',
-//   discount_value numeric not null,
-//   active boolean not null default true,
-//   created_at timestamptz not null default now()
-// );
+
 function CouponsPage({ showToast }) {
   const [coupons, setCoupons] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1171,7 +1162,126 @@ function cleanTitleSuggestion(name = "") {
   const extras = parts.filter(p => p !== clean);
   return { clean, extras };
 }
+// ── HERO SLIDES MANAGER ──
+const HERO_DEFAULTS = [
+  { key: "slide1", img: "https://rayfinesite-3.onrender.com/images/wallpaper-1.jpg", eyebrow: "Festive Season", title1: "Celebrate in", title2: "Style", desc: "Adorn yourself for every celebration — from weddings to festivals, we have the perfect piece." },
+  { key: "slide2", img: "https://rayfinesite-3.onrender.com/images/wallpaper-pink.jpg", eyebrow: "Gift Someone Special", title1: "Gifted with", title2: "Love", desc: "Find the perfect jewellery gift for every occasion. Beautifully packaged, always cherished." },
+  { key: "slide3", img: "https://rayfinesite-3.onrender.com/images/wallpaper1.jpg.jpeg", eyebrow: "Ships Worldwide", title1: "Crafted with", title2: "Love", desc: "From Jaipur to your doorstep — across 140+ countries. Use code GIFT15 for 15% off your order." },
+];
 
+function HeroManagerPage({ showToast }) {
+  const [slides, setSlides] = useState(HERO_DEFAULTS.map(s => ({ ...s, uploading: false })));
+  const [loading, setLoading] = useState(true);
+  const fileRefs = useRef({});
+
+  useEffect(() => {
+    supabaseQuery("site_tiles?select=*&tile_type=eq.hero")
+      .then(data => {
+        const overrides = Array.isArray(data) ? data : [];
+        setSlides(prev => prev.map(s => {
+          const o = overrides.find(x => x.tile_key === s.key);
+          if (!o) return s;
+          let extra = {};
+          try { extra = JSON.parse(o.meta || "{}"); } catch {}
+          return { ...s, img: o.image || s.img, eyebrow: extra.eyebrow ?? s.eyebrow, title1: extra.title1 ?? s.title1, title2: extra.title2 ?? s.title2, desc: extra.desc ?? s.desc };
+        }));
+        setLoading(false);
+      })
+      .catch(() => setLoading(false));
+  }, []);
+
+  const persist = async (key, patch) => {
+    const slide = { ...slides.find(s => s.key === key), ...patch };
+    try {
+      await supabaseUpsert("site_tiles", [{
+        tile_type: "hero", tile_key: key,
+        image: slide.img,
+        meta: JSON.stringify({ eyebrow: slide.eyebrow, title1: slide.title1, title2: slide.title2, desc: slide.desc }),
+      }], "tile_type,tile_key");
+      return true;
+    } catch (err) {
+      showToast("Save failed: " + err.message, "error");
+      return false;
+    }
+  };
+
+  const updateField = (key, field, value) => {
+    setSlides(prev => prev.map(s => s.key === key ? { ...s, [field]: value } : s));
+  };
+
+  const saveSlide = async (key) => {
+    const ok = await persist(key, {});
+    showToast(ok ? "✓ Hero slide updated live!" : "Saved locally only");
+  };
+
+  const handleImageFile = (key, file) => {
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) { showToast("Image too large (max 5MB)", "error"); return; }
+    setSlides(prev => prev.map(s => s.key === key ? { ...s, uploading: true } : s));
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      const base64 = e.target.result;
+      setSlides(prev => prev.map(s => s.key === key ? { ...s, img: base64, uploading: false } : s));
+      const ok = await persist(key, { img: base64 });
+      showToast(ok ? "✓ Hero image updated live!" : "Image changed locally, but live save failed");
+    };
+    reader.onerror = () => {
+      setSlides(prev => prev.map(s => s.key === key ? { ...s, uploading: false } : s));
+      showToast("Could not read image file", "error");
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const inp = { width: "100%", padding: "8px 10px", border: "1.5px solid #e8e0d8", borderRadius: 8, fontSize: 12, fontFamily: "inherit", color: "#2d2018", background: "#fff", marginBottom: 8 };
+
+  return (
+    <div style={{ animation: "fadeIn .3s ease" }}>
+      <p style={{ fontSize: 13, color: "#b8a898", marginBottom: 20 }}>
+        Edit the homepage hero banner directly — upload a product-forward image, adjust the copy, and save. Goes live instantly.
+      </p>
+      {loading && <p style={{ fontSize: 12, color: "#c8b8a8", marginBottom: 12 }}>Loading saved hero slides…</p>}
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        {slides.map(slide => (
+          <div key={slide.key} className="am-card" style={{ display: "grid", gridTemplateColumns: "220px 1fr", gap: 18 }}>
+            <div style={{ position: "relative" }}>
+              <img src={slide.img} alt="" style={{ width: "100%", height: 160, objectFit: "cover", borderRadius: 10, border: "1px solid #ede8e3" }}
+                onError={e => { e.target.src = "https://placehold.co/220x160/EDE5D8/8A7968?text=Hero"; }} />
+              {slide.uploading && (
+                <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.45)", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 11, fontWeight: 700 }}>Uploading…</div>
+              )}
+              <input ref={el => (fileRefs.current[slide.key] = el)} type="file" accept="image/*" style={{ display: "none" }}
+                onChange={e => handleImageFile(slide.key, e.target.files[0])} />
+              <button onClick={() => fileRefs.current[slide.key]?.click()} disabled={slide.uploading}
+                style={{ marginTop: 8, width: "100%", padding: "8px", border: "1px solid #d4a574", borderRadius: 8, fontSize: 11, cursor: slide.uploading ? "not-allowed" : "pointer", background: "#fdf5ee", fontFamily: "inherit", color: "#b07a5a", fontWeight: 700 }}>
+                📸 Change Image
+              </button>
+            </div>
+            <div>
+              <label style={{ fontSize: 10, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.6px" }}>Eyebrow</label>
+              <input style={inp} value={slide.eyebrow} onChange={e => updateField(slide.key, "eyebrow", e.target.value)} />
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                <div>
+                  <label style={{ fontSize: 10, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.6px" }}>Title Line 1</label>
+                  <input style={inp} value={slide.title1} onChange={e => updateField(slide.key, "title1", e.target.value)} />
+                </div>
+                <div>
+                  <label style={{ fontSize: 10, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.6px" }}>Title Line 2</label>
+                  <input style={inp} value={slide.title2} onChange={e => updateField(slide.key, "title2", e.target.value)} />
+                </div>
+              </div>
+              <label style={{ fontSize: 10, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.6px" }}>Description</label>
+              <textarea rows={2} style={{ ...inp, resize: "vertical" }} value={slide.desc} onChange={e => updateField(slide.key, "desc", e.target.value)} />
+              <button onClick={() => saveSlide(slide.key)} className="am-btn-pri"
+                style={{ padding: "9px 18px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 11, fontWeight: 700, fontFamily: "inherit" }}>
+                ✓ Save Slide
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 function TitleCleanupPage({ products, setProducts, showToast }) {
   const stacked = products.filter(p => (p.name || "").includes("|"));
   const [edits, setEdits] = useState({}); // id -> { name }
@@ -1406,8 +1516,12 @@ export default function RFOAdmin() {
             {page === "occasions" && <OccasionManagerPage showToast={showToast} />}
             {page === "categories" && <CategoryManagerPage showToast={showToast} />}
             {page === "orders" && <OrdersPage showToast={showToast} />}
+            
             {page === "tracking" && <OrderTrackingPage showToast={showToast} />}
             {page === "sku-import" && <SkuImportPage products={products} setProducts={setProducts} showToast={showToast} />}
+            {page === "title-cleanup" && <TitleCleanupPage products={products} setProducts={setProducts} showToast={showToast} />}
+            {page === "hero" && <HeroManagerPage showToast={showToast} />}
+          </main>
           </main>
         </div>
       </div>
@@ -1858,11 +1972,65 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
                   {OCCASIONS.map(o => <option key={o} value={o}>{o}</option>)}
                 </select>
               </div>
-              <div style={{ gridColumn: "span 2" }}>
+             <div style={{ gridColumn: "span 2" }}>
                 <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 5 }}>Material</label>
                 <input value={editForm.material || ""} onChange={e => setEditForm({ ...editForm, material: e.target.value })}
                   style={{ width: "100%", padding: "11px 13px", border: "1.5px solid #e8e0d8", borderRadius: 10, fontSize: 13, background: "#faf7f4", color: "#2d2018" }} />
               </div>
+
+              {/* NEW: Multi-image gallery manager — image field stores comma-separated URLs */}
+              <div style={{ gridColumn: "span 2" }}>
+                <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 8 }}>
+                  Gallery Images ({(editForm.image || "").split(",").filter(Boolean).length})
+                </label>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+                  {(editForm.image || "").split(",").map(s => s.trim()).filter(Boolean).map((img, i) => (
+                    <div key={i} style={{ position: "relative", width: 64, height: 64 }}>
+                      <img src={img} alt="" style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 8, border: "1px solid #ede8e3" }}
+                        onError={e => { e.target.src = "https://placehold.co/64x64"; }} />
+                      <button
+                        onClick={() => {
+                          const imgs = (editForm.image || "").split(",").map(s => s.trim()).filter(Boolean);
+                          imgs.splice(i, 1);
+                          setEditForm({ ...editForm, image: imgs.join(",") });
+                        }}
+                        style={{ position: "absolute", top: -6, right: -6, width: 20, height: 20, borderRadius: "50%", background: "#c44a4a", color: "#fff", border: "2px solid #fff", cursor: "pointer", fontSize: 11, lineHeight: "16px", padding: 0 }}
+                      >✕</button>
+                      {i === 0 && (
+                        <span style={{ position: "absolute", bottom: -6, left: 0, right: 0, textAlign: "center", fontSize: 8, fontWeight: 700, color: "#b07a5a", background: "#fdf5ee", borderRadius: 4 }}>MAIN</span>
+                      )}
+                    </div>
+                  ))}
+                  <label style={{ width: 64, height: 64, border: "2px dashed #e8e0d8", borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", fontSize: 20, color: "#c8b8a8", background: "#faf7f4" }}>
+                    ＋
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      style={{ display: "none" }}
+                      onChange={e => {
+                        const files = Array.from(e.target.files || []);
+                        if (!files.length) return;
+                        const existing = (editForm.image || "").split(",").map(s => s.trim()).filter(Boolean);
+                        let pending = files.length;
+                        const newImgs = [];
+                        files.forEach(file => {
+                          if (file.size > 5 * 1024 * 1024) { pending--; return; }
+                          const reader = new FileReader();
+                          reader.onload = ev => {
+                            newImgs.push(ev.target.result);
+                            pending--;
+                            if (pending === 0) setEditForm(f => ({ ...f, image: [...existing, ...newImgs].join(",") }));
+                          };
+                          reader.readAsDataURL(file);
+                        });
+                      }}
+                    />
+                  </label>
+                </div>
+                <p style={{ fontSize: 10, color: "#c8b8a8" }}>First image is the main tile image. Add up to 6 for a full gallery.</p>
+              </div>
+            </div>
             </div>
             <div style={{ marginBottom: 14 }}>
               <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 5 }}>Description</label>
