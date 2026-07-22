@@ -1522,8 +1522,8 @@ export default function RFOAdmin() {
             {page === "title-cleanup" && <TitleCleanupPage products={products} setProducts={setProducts} showToast={showToast} />}
             {page === "hero" && <HeroManagerPage showToast={showToast} />}
           </main>
-          </main>
-        </div>
+          
+      
       </div>
 
       {toast && <Toast msg={toast.msg} type={toast.type} onDone={() => setToast(null)} />}
