@@ -1,6 +1,3 @@
-
-
-
 import React, { useEffect, useState, useCallback, createContext, useContext, useRef } from "react";
 import {BrowserRouter,Routes, Route, Link,Navigate, useLocation, useSearchParams, useNavigate, useParams } from "react-router-dom";
 import "./App.css";
@@ -1911,8 +1908,9 @@ function Shop({ cart, setCart, wishlist, setWishlist }) {
       {occasion === "All" && (
         <div className="category-tabs">
         {["All", "Earring", "Necklace", "Pendants", "Bracelet", "Bangles", "Ring", "Anklet", "Gemstone Charm", "Nose Ring", "Temple Accessories", "Sale"].map(cat => (
+            <button
               key={cat}
-              className={cat-tab ${(cat === "Sale" ? category === "sale" : category === cat) ? "active" : ""}}
+              className={`cat-tab ${(cat === "Sale" ? category === "sale" : category === cat) ? "active" : ""}`}
               onClick={() => setCategory(cat === "Sale" ? "sale" : cat)}
             >
               {cat}
