@@ -1,3 +1,4 @@
+
 @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400;1,500&family=DM+Sans:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,300;0,400;0,500;1,300;1,400;1,500&display=swap&font-display=swap');
 
 /* ── RESET & BOX MODEL ── */
@@ -484,9 +485,11 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
   
 .btn-add-cart:disabled {
   background: var(--border);
+  border-color: var(--border);
   color: var(--text-light);
   cursor: not-allowed;
   box-shadow: none;
+  transform: none;
 }
 /* ── HERO ── */
 .hero {
@@ -988,10 +991,10 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
 .btn-add-cart {
   width: 100%;
   padding: 9px;
-  background: transparent;
-  border: 1.5px solid var(--border);
+  background: linear-gradient(135deg, var(--primary), #D47A91);
+  border: 1.5px solid var(--primary);
   border-radius: 2px;
-  color: var(--text-muted);
+  color: #fff;
   font-family: 'DM Sans', sans-serif;
   font-size: 9px;
   font-weight: 700;
@@ -1001,25 +1004,12 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
   transition: all 0.25s ease;
   height: 36px;
   flex-shrink: 0;
-  position: relative;
-  overflow: hidden;
-}
-.btn-add-cart::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(135deg, var(--primary), #D47A91);
-  opacity: 0;
-  transition: opacity 0.25s ease;
-  z-index: -1;
+  box-shadow: 0 4px 12px rgba(196,96,122,0.2);
 }
 .btn-add-cart:hover, .btn-add-cart.added {
-  color: #fff;
-  border-color: var(--primary);
-}
-.btn-add-cart:hover::before,
-.btn-add-cart.added::before {
-  opacity: 1;
+  background: linear-gradient(135deg, #D47A91, var(--primary));
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(196,96,122,0.32);
 }
 
 /* Ripple inside add-to-cart */
