@@ -1702,7 +1702,7 @@ function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
             {!product.inStock ? "Out of Stock" : inCart ? "✓ Added" : "Add to Cart"}
           </button>
           {product.inStock && (
-            
+            <a
               href={`https://wa.me/918690666771?text=${encodeURIComponent(`Hi, I'm interested in ${product.name} (${formatPrice(product.price, currency)})`)}`}
               target="_blank"
               rel="noreferrer"
