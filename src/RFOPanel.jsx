@@ -119,14 +119,14 @@ function formatINR(n) {
   return "₹" + Number(n || 0).toLocaleString("en-IN");
 }
 
-const CATEGORIES = ["Earring", "Necklace", "Anklet", "Gemstone Charm", "Bangles", "Bracelet", "Pendants", "Ring"];
+const CATEGORIES = ["Earring", "Necklace", "Anklet", "Gemstone Charm", "Bangles", "Bracelet", "Pendants", "Ring", "Nose Ring", "Temple Accessories"];
 const OCCASIONS = ["Festive", "Gifting", "Bridal", "Everyday", "Vacation", "Party", "Traditional","Deity"];
 
 const CAT_COLORS = {
   Earring: "#d4a574", Necklace: "#b07a5a", Bangles: "#c4956a", Bracelet: "#8fac88",
   Ring: "#9b8bb5", Anklet: "#7fb3c8", Pendants: "#c47a8a", "Gemstone Charm": "#6bb5a0",
+  "Nose Ring": "#d19a9a", "Temple Accessories": "#c4a574",
 };
-
 // ── NAV ────────────────────────────────────────
 const NAV = [
   { id: "dashboard", icon: "◈", label: "Dashboard" },
@@ -186,11 +186,14 @@ function guessCategoryFromTitle(title = "") {
   if (t.includes("necklace") || t.includes("haar") || t.includes("choker")) return "Necklace";
   if (t.includes("bracelet") || t.includes("kada")) return "Bracelet";
   if (t.includes("bangle")) return "Bangles";
-  if (t.includes("ring")) return "Ring";
+  if (t.includes("ring") && !t.includes("nose")) return "Ring";
   if (t.includes("anklet") || t.includes("payal")) return "Anklet";
   if (t.includes("pendant") || t.includes("pendent") || t.includes("locket")) return "Pendants";
+  if (t.includes("nose ring") || t.includes("nath") || t.includes("nose pin")) return "Nose Ring";
+  if (t.includes("temple") || t.includes("mukut") || t.includes("deity")) return "Temple Accessories";
   return "";
 }
+
 
 function parseCSV(text) {
   const rows = [];
@@ -268,6 +271,7 @@ function isUSDPriceCSV(headers) {
 const SKU_PREFIX = {
   Earring: "EAR", Necklace: "NCK", Anklet: "ANK", "Gemstone Charm": "GEM",
   Bangles: "BNG", Bracelet: "BRC", Pendants: "PND", Ring: "RNG",
+  "Nose Ring": "NSR", "Temple Accessories": "TMP",
 };
 function generateSKU(category) {
   const prefix = SKU_PREFIX[category] || "RFO";
