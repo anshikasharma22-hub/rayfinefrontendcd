@@ -102,7 +102,7 @@ const CATEGORIES = [
   { name: "Bracelet",        img: "https://rayfinesite-3.onrender.com/images/1000128686.jpg", path: "/shop?cat=Bracelet" },
   { name: "Bangles",         img: "https://rayfinesite-3.onrender.com/images/bangles.jpg",    path: "/shop?cat=Bangle" },
   { name: "Gemstone Charms", img: "https://rayfinesite-3.onrender.com/images/pendant-3.jpg", path: "/shop?cat=Gemstone Charm" },
-  { name: "Nose Ring",          img: "https://rayfinesite-3.onrender.com/images/nose-ring.jpg", path: "/shop?cat=Nose Ring" },
+ 
   { name: "Temple Accessories", img: "https://rayfinesite-3.onrender.com/images/temple.jpg",    path: "/shop?cat=Temple Accessories" },
 ];
 const TESTIMONIALS = [
@@ -439,7 +439,7 @@ function Navbar({ cart, wishlist, onCartOpen, user }) {
               <button type="submit" style={{ padding: "14px 20px", background: "var(--text)", color: "#fff", border: "none", borderRadius: "4px", cursor: "pointer", fontWeight: 700, fontSize: "13px" }}>Search</button>
             </form>
             <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
-            {["Earrings", "Necklace", "Bracelet", "Ring", "Anklet", "Nose Ring", "Temple Accessories"].map(tag => (
+            {["Earrings", "Necklace", "Bracelet", "Ring", "Anklet",  "Temple Accessories"].map(tag => (
                 <button
                   key={tag}
                   onClick={() => { navigate(`/shop?cat=${tag}`); setSearchOpen(false); }}
@@ -1907,7 +1907,7 @@ function Shop({ cart, setCart, wishlist, setWishlist }) {
       {/* Category tabs — only show when no occasion filter active */}
       {occasion === "All" && (
         <div className="category-tabs">
-        {["All", "Earring", "Necklace", "Pendants", "Bracelet", "Bangles", "Ring", "Anklet", "Gemstone Charm", "Nose Ring", "Temple Accessories", "Sale"].map(cat => (
+        {["All", "Earring", "Necklace", "Pendants", "Bracelet", "Bangles", "Ring", "Anklet", "Gemstone Charms","Temple Accessories", "Sale"].map(cat => (
             <button
               key={cat}
               className={`cat-tab ${(cat === "Sale" ? category === "sale" : category === cat) ? "active" : ""}`}
@@ -2284,7 +2284,7 @@ function Footer() {
             { label: "Gemstone Charms", cat: "Gemstone Charm" },
             { label: "Bangles", cat: "Bangles" },
             { label: "Pendants", cat: "Pendants" },
-            { label: "Nose Rings", cat: "Nose Ring" },
+            
             { label: "Temple Accessories", cat: "Temple Accessories" },
                        
           ].map(c => (
