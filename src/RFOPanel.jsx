@@ -2227,6 +2227,7 @@ function BulkImportPage({ showToast, onImport }) {
           const isUSD = isUSDPriceCSV(headers);
           const batchId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
           const built = buildRows(rows, mapping, isUSD ? USD_TO_INR_DEFAULT : 1, headers);
+          const getReadyRows = (batch) => batch.rows.map(({ _rowNum, ...row }) => ({ ...toDbRow(row), sku: row.sku || "", size: row.size || "", color: row.color || "" })).filter(r => r.name && r.price);
           const newBatch = { id: batchId, fileName: file.name, headers, rawRows: rows, mapping, isUSD, usdRate: USD_TO_INR_DEFAULT, rows: built };
           setBatches(prev => [...prev, newBatch]);
           setActiveBatch(batchId);
@@ -2333,7 +2334,6 @@ function extractVariationValues(raw, nameKeywords) {
   const totalRows = useMemo(() => batches.reduce((s, b) => s + b.rows.length, 0), [batches]);
 
   const getReadyRows = (batch) => batch.rows.map(({ _rowNum, ...row }) => ({ ...toDbRow(row), sku: row.sku || "", size: row.size || "", color: row.color || "" })).filter(r => r.name && r.price);
-
   const doImport = async () => {
     const allRows = batches.flatMap(b => getReadyRows(b));
     if (!allRows.length) { showToast("No valid rows to import", "error"); return; }
