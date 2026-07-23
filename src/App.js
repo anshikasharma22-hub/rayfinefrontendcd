@@ -1661,7 +1661,11 @@ function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
       </div>
       <div className="product-info">
         <h4>{product.name}</h4>
-        {rating && <StarRating avg={rating.avg} count={rating.count} />}
+       {rating ? (
+  <StarRating avg={rating.avg} count={rating.count} />
+) : (
+  <p style={{ fontSize: 11, color: "var(--text-light)", marginBottom: 6 }}>No reviews yet</p>
+)}
         <p className="product-desc">{product.description?.substring(0, 75)}...</p>
         {product.variants && (
           <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 10 }}>
