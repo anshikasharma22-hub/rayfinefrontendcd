@@ -1574,6 +1574,9 @@ function QuickViewModal({ product, onClose, cart, setCart, wishlist, setWishlist
 // ─────────────────────────────────────────────
 // PRODUCT CARD (single source of truth — badges, ratings, wishlist, quick view)
 // ─────────────────────────────────────────────
+// ─────────────────────────────────────────────
+// PRODUCT CARD (single source of truth — badges, ratings, wishlist, quick view)
+// ─────────────────────────────────────────────
 function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
   const { currency } = useCurrency();
   const { showToast } = useToast();
@@ -1582,14 +1585,14 @@ function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
   const ratings = useProductRatings();
   const [hovered, setHovered] = useState(false);
   const [quickView, setQuickView] = useState(false);
- 
+
   const rating = ratings[(product.name || "").toLowerCase().trim()];
   const inWishlist = wishlist.find(w => w.id === product.id);
   const inCart = cart.find(c => c.id === product.id);
   const discount = product.originalPrice
     ? Math.round((1 - product.price / product.originalPrice) * 100)
     : null;
- 
+
   const addToCart = (e) => {
     e.stopPropagation();
     if (!product.inStock) return;
@@ -1601,8 +1604,7 @@ function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
     showToast(`${product.name} added!`, "success");
     openCart();
   };
- 
- 
+
   const toggleWishlist = (e) => {
     e.stopPropagation();
     if (inWishlist) {
@@ -1613,7 +1615,7 @@ function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
       showToast("Added to wishlist ♥", "success");
     }
   };
- 
+
   return (
     <div
       className="product-card"
@@ -1634,13 +1636,13 @@ function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
         >
           👁
         </button>
- 
+
         {/* Badge priority: Out of stock > Sale > New > Bestseller */}
         {!product.inStock && <div className="sale-badge" style={{ background: "#555" }}>Out of Stock</div>}
         {discount && product.inStock && <div className="sale-badge">-{discount}%</div>}
         {!discount && product.isNew && product.inStock && <div className="sale-badge" style={{ background: "#2C2418" }}>✨ New</div>}
         {!discount && !product.isNew && product.isBestseller && product.inStock && <div className="sale-badge" style={{ background: "#8B6914" }}>⭐ Bestseller</div>}
- 
+
         <div className="product-category-tag">{product.category}</div>
         {product.inStock && (
           <button
@@ -1661,11 +1663,11 @@ function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
       </div>
       <div className="product-info">
         <h4>{product.name}</h4>
-       {rating ? (
-  <StarRating avg={rating.avg} count={rating.count} />
-) : (
-  <p style={{ fontSize: 11, color: "var(--text-light)", marginBottom: 6 }}>No reviews yet</p>
-)}
+        {rating ? (
+          <StarRating avg={rating.avg} count={rating.count} />
+        ) : (
+          <p style={{ fontSize: 11, color: "var(--text-light)", marginBottom: 6 }}>No reviews yet</p>
+        )}
         <p className="product-desc">{product.description?.substring(0, 75)}...</p>
         {product.variants && (
           <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 10 }}>
@@ -1678,11 +1680,46 @@ function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
           <span className="price-current">{formatPrice(product.price, currency)}</span>
           {product.originalPrice && <span className="price-original">{formatPrice(product.originalPrice, currency)}</span>}
         </div>
-        <button className={`btn-add-cart ${inCart ? "added" : ""}`} onClick={addToCart} disabled={!product.inStock}>
-          {!product.inStock ? "Out of Stock" : inCart ? "✓ Added to Cart" : "Add to Cart"}
-        </button>
+
+        {/* AUDIT FIX (Grid-Level Urgency): low-stock signal on the tile itself,
+            matching the same threshold used on the PDP. */}
+        {product.inStock && product.stock > 0 && product.stock <= 5 && (
+          <p style={{ fontSize: 10, fontWeight: 700, color: "#c0392b", marginBottom: 6 }}>
+            ⚡ Only {product.stock} left
+          </p>
+        )}
+
+        {/* AUDIT FIX (Collection — CTA contrast + Buy Now): filled Add to Cart
+            (was low-contrast outline) + a WhatsApp quick-buy button, matching
+            the dual Add to Cart / WhatsApp pattern already on the PDP. */}
+        <div style={{ display: "flex", gap: 6 }}>
+          <button
+            className={`btn-add-cart ${inCart ? "added" : ""}`}
+            onClick={addToCart}
+            disabled={!product.inStock}
+            style={{ flex: 1 }}
+          >
+            {!product.inStock ? "Out of Stock" : inCart ? "✓ Added" : "Add to Cart"}
+          </button>
+          {product.inStock && (
+            
+              href={`https://wa.me/918690666771?text=${encodeURIComponent(`Hi, I'm interested in ${product.name} (${formatPrice(product.price, currency)})`)}`}
+              target="_blank"
+              rel="noreferrer"
+              onClick={e => e.stopPropagation()}
+              title="Buy via WhatsApp"
+              style={{
+                width: 36, height: 36, flexShrink: 0, borderRadius: 2,
+                background: "#25D366", display: "flex", alignItems: "center",
+                justifyContent: "center", fontSize: 14, color: "#fff",
+              }}
+            >
+              💬
+            </a>
+          )}
+        </div>
       </div>
- 
+
       {quickView && (
         <QuickViewModal
           product={product}
