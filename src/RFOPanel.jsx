@@ -2235,12 +2235,7 @@ function BulkImportPage({ showToast, onImport }) {
     });
   };
 
-  // Collect every IMAGE1..IMAGE10-style column present in a CSV row into one
-  // gallery, instead of only the single column autoMapHeaders picked for
-  // "image". Etsy exports put each product photo in its own IMAGE<n> column —
-  // without this, only the first photo survived import and the rest were
-  // silently dropped, which is why bulk-imported products showed just 1 image
-  // on the PDP even when the Etsy listing had 5–10 photos.
+ 
   function collectGalleryImages(raw, headers, fallbackKey) {
     const imgHeaders = headers.filter(h => /^image\s*\d*$/i.test(h.trim()));
     const ordered = imgHeaders.length
@@ -2287,8 +2282,8 @@ function extractVariationValues(raw, nameKeywords) {
       const originalPrice = origRaw ? (usdRate !== 1 ? Math.round(origRaw * usdRate) : Math.round(origRaw)) : null;
       const stockVal = parseInt(get("stock")) || 0;
       const image = collectGalleryImages(raw, headers, mapping.image);
-      const size = extractVariationValues(raw, SIZE_NAME_KEYWORDS);
-const color = extractVariationValues(raw, COLOR_NAME_KEYWORDS);
+     const size = extractVariationValues(raw, SIZE_NAME_KEYWORDS);
+     const color = extractVariationValues(raw, COLOR_NAME_KEYWORDS);
       // CSVs (e.g. Etsy export) can list several comma-separated SKUs per row
       // when a listing has variants — keep only the first as the primary SKU.
       const skuField = get("sku");
