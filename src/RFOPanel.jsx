@@ -2030,7 +2030,7 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
                 </div>
                 <p style={{ fontSize: 10, color: "#c8b8a8" }}>First image is the main tile image. Add up to 6 for a full gallery.</p>
               </div>
-            </div>
+          
             </div>
             <div style={{ marginBottom: 14 }}>
               <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 5 }}>Description</label>
