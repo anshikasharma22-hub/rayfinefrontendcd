@@ -1524,8 +1524,9 @@ export default function RFOAdmin() {
           </main>
           
       
-     </div>
       </div>
+      </div>
+
       {toast && <Toast msg={toast.msg} type={toast.type} onDone={() => setToast(null)} />}
     </div>
   );
@@ -2219,7 +2220,7 @@ function BulkImportPage({ showToast, onImport }) {
           const mapping = autoMapHeaders(headers);
           const isUSD = isUSDPriceCSV(headers);
           const batchId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-          const built = buildRows(rows, mapping, isUSD ? USD_TO_INR_DEFAULT : 1);
+          const built = buildRows(rows, mapping, isUSD ? USD_TO_INR_DEFAULT : 1, headers);
           const newBatch = { id: batchId, fileName: file.name, headers, rawRows: rows, mapping, isUSD, usdRate: USD_TO_INR_DEFAULT, rows: built };
           setBatches(prev => [...prev, newBatch]);
           setActiveBatch(batchId);
@@ -2232,7 +2233,31 @@ function BulkImportPage({ showToast, onImport }) {
     });
   };
 
-  function buildRows(rawRows, mapping, usdRate) {
+  // Collect every IMAGE1..IMAGE10-style column present in a CSV row into one
+  // gallery, instead of only the single column autoMapHeaders picked for
+  // "image". Etsy exports put each product photo in its own IMAGE<n> column —
+  // without this, only the first photo survived import and the rest were
+  // silently dropped, which is why bulk-imported products showed just 1 image
+  // on the PDP even when the Etsy listing had 5–10 photos.
+  function collectGalleryImages(raw, headers, fallbackKey) {
+    const imgHeaders = headers.filter(h => /^image\s*\d*$/i.test(h.trim()));
+    const ordered = imgHeaders.length
+      ? imgHeaders.sort((a, b) => {
+          const na = parseInt(a.replace(/\D/g, ""), 10) || 0;
+          const nb = parseInt(b.replace(/\D/g, ""), 10) || 0;
+          return na - nb;
+        })
+      : (fallbackKey ? [fallbackKey] : []);
+    const urls = ordered
+      .map(h => (raw[h] || "").trim())
+      .filter(Boolean)
+      .flatMap(v => v.split(","))
+      .map(v => v.trim().replace(/^http:\/\//i, "https://").split("?")[0])
+      .filter(Boolean);
+    return [...new Set(urls)].slice(0, 10).join(",");
+  }
+
+  function buildRows(rawRows, mapping, usdRate, headers = []) {
     return rawRows.map((raw, i) => {
       const get = (key) => mapping[key] ? (raw[mapping[key]] ?? "") : "";
       const tags = get("tags");
@@ -2243,8 +2268,7 @@ function BulkImportPage({ showToast, onImport }) {
       const origRaw = parseFloat(get("originalPrice")) || 0;
       const originalPrice = origRaw ? (usdRate !== 1 ? Math.round(origRaw * usdRate) : Math.round(origRaw)) : null;
       const stockVal = parseInt(get("stock")) || 0;
-      const imageField = get("image");
-      const image = imageField.split(",")[0]?.trim().replace(/^http:\/\//i, "https://")?.split("?")[0] || "";
+      const image = collectGalleryImages(raw, headers, mapping.image);
       // CSVs (e.g. Etsy export) can list several comma-separated SKUs per row
       // when a listing has variants — keep only the first as the primary SKU.
       const skuField = get("sku");
@@ -2267,7 +2291,7 @@ function BulkImportPage({ showToast, onImport }) {
     setBatches(prev => prev.map(b => {
       if (b.id !== id) return b;
       const next = { ...b, ...patch };
-      if (patch.mapping || patch.usdRate !== undefined) next.rows = buildRows(next.rawRows, next.mapping, next.usdRate);
+      if (patch.mapping || patch.usdRate !== undefined) next.rows = buildRows(next.rawRows, next.mapping, next.usdRate, next.headers);
       return next;
     }));
   };
