@@ -1912,7 +1912,7 @@ function Shop({ cart, setCart, wishlist, setWishlist }) {
         <div className="category-tabs">
         {["All", "Earring", "Necklace", "Pendants", "Bracelet", "Bangles", "Ring", "Anklet", "Gemstone Charm", "Nose Ring", "Temple Accessories", "Sale"].map(cat => (
               key={cat}
-              className={`cat-tab ${(cat === "Sale" ? category === "sale" : category === cat) ? "active" : ""}`}
+              className={`cat-tab ${(cat === "Sale" ? category === "sale" : category === cat) ? "active" : ""}}
               onClick={() => setCategory(cat === "Sale" ? "sale" : cat)}
             >
               {cat}
