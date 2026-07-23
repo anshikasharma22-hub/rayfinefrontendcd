@@ -2259,25 +2259,22 @@ function BulkImportPage({ showToast, onImport }) {
     return [...new Set(urls)].slice(0, 10).join(",");
   }
 
-  // ── NEW: pull Size / Colour out of Etsy's VARIATION 1/2 TYPE+NAME+VALUES
-  // columns. Etsy stores each listing's variation as a (type, name, values)
-  // triple — e.g. VARIATION 1 NAME="Size", VARIATION 1 VALUES="6,7,8" — and
-  // previously these columns were ignored entirely during import, so size
-  // and colour options never made it into the product even though the CSV
-  // had them.
-  function extractVariationValues(raw, nameKeywords) {
-    for (const n of [1, 2]) {
-      const typeCol = raw[`VARIATION ${n} TYPE`] || "";
-      const nameCol = (raw[`VARIATION ${n} NAME`] || "").toLowerCase();
-      const valuesCol = raw[`VARIATION ${n} VALUES`] || "";
-      if (!typeCol && !nameCol) continue;
-      if (nameKeywords.some(k => nameCol.includes(k))) {
-        return valuesCol.split(",").map(v => v.trim()).filter(Boolean).join(", ");
-      }
-    }
-    return "";
-  }
+  
+  const SIZE_NAME_KEYWORDS = ["size", "diameter", "dimension", "length", "width", "strand", "inch", "centimetre", " cm"];
+const COLOR_NAME_KEYWORDS = ["colour", "color", "finish", "plating", "plated", "gemstone", "gem", "stone", "polish"];
 
+function extractVariationValues(raw, nameKeywords) {
+  for (const n of [1, 2]) {
+    const typeCol = raw[`VARIATION ${n} TYPE`] || "";
+    const nameCol = (raw[`VARIATION ${n} NAME`] || "").toLowerCase();
+    const valuesCol = raw[`VARIATION ${n} VALUES`] || "";
+    if (!typeCol && !nameCol) continue;
+    if (nameKeywords.some(k => nameCol.includes(k))) {
+      return valuesCol.split(",").map(v => v.trim()).filter(Boolean).join(", ");
+    }
+  }
+  return "";
+}
   function buildRows(rawRows, mapping, usdRate, headers = []) {
     return rawRows.map((raw, i) => {
       const get = (key) => mapping[key] ? (raw[mapping[key]] ?? "") : "";
@@ -2290,6 +2287,8 @@ function BulkImportPage({ showToast, onImport }) {
       const originalPrice = origRaw ? (usdRate !== 1 ? Math.round(origRaw * usdRate) : Math.round(origRaw)) : null;
       const stockVal = parseInt(get("stock")) || 0;
       const image = collectGalleryImages(raw, headers, mapping.image);
+      const size = extractVariationValues(raw, SIZE_NAME_KEYWORDS);
+const color = extractVariationValues(raw, COLOR_NAME_KEYWORDS);
       // CSVs (e.g. Etsy export) can list several comma-separated SKUs per row
       // when a listing has variants — keep only the first as the primary SKU.
       const skuField = get("sku");
