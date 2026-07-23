@@ -2288,14 +2288,10 @@ function extractVariationValues(raw, nameKeywords) {
       const image = collectGalleryImages(raw, headers, mapping.image);
      const size = extractVariationValues(raw, SIZE_NAME_KEYWORDS);
      const color = extractVariationValues(raw, COLOR_NAME_KEYWORDS);
-      // CSVs (e.g. Etsy export) can list several comma-separated SKUs per row
-      // when a listing has variants — keep only the first as the primary SKU.
+      
       const skuField = get("sku");
       const sku = skuField.split(",")[0]?.trim().toUpperCase() || "";
-      // Bangle/ring size & colour come from Etsy's VARIATION columns — not
-      // a mapped CSV field, so pull them out separately.
-      const size = extractVariationValues(raw, ["size", "diameter", "dimension"]);
-      const color = extractVariationValues(raw, ["colour", "color", "gem color", "gem colour"]);
+      
       return {
         _rowNum: i + 2,
         name: title,
