@@ -811,6 +811,8 @@ const CATEGORY_DEFAULTS = [
   { key: "Bracelets", img: "https://rayfinesite-3.onrender.com/images/1000128686.jpg", path: "/shop?cat=Bracelet" },
   { key: "Bangles", img: "https://rayfinesite-3.onrender.com/images/bangles.jpg", path: "/shop?cat=Bangle" },
   { key: "Gemstone Charms", img: "https://rayfinesite-3.onrender.com/images/pendant-3.jpg", path: "/shop?cat=Gemstone Charm" },
+  { key: "Nose Rings", img: "https://rayfinesite-3.onrender.com/images/nose-ring.jpg", path: "/shop?cat=Nose Ring" },
+  { key: "Temple Accessories", img: "https://rayfinesite-3.onrender.com/images/temple.jpg", path: "/shop?cat=Temple Accessories" },
 ];
 
 function CategoryManagerPage({ showToast }) {
@@ -2257,6 +2259,25 @@ function BulkImportPage({ showToast, onImport }) {
     return [...new Set(urls)].slice(0, 10).join(",");
   }
 
+  // ── NEW: pull Size / Colour out of Etsy's VARIATION 1/2 TYPE+NAME+VALUES
+  // columns. Etsy stores each listing's variation as a (type, name, values)
+  // triple — e.g. VARIATION 1 NAME="Size", VARIATION 1 VALUES="6,7,8" — and
+  // previously these columns were ignored entirely during import, so size
+  // and colour options never made it into the product even though the CSV
+  // had them.
+  function extractVariationValues(raw, nameKeywords) {
+    for (const n of [1, 2]) {
+      const typeCol = raw[`VARIATION ${n} TYPE`] || "";
+      const nameCol = (raw[`VARIATION ${n} NAME`] || "").toLowerCase();
+      const valuesCol = raw[`VARIATION ${n} VALUES`] || "";
+      if (!typeCol && !nameCol) continue;
+      if (nameKeywords.some(k => nameCol.includes(k))) {
+        return valuesCol.split(",").map(v => v.trim()).filter(Boolean).join(", ");
+      }
+    }
+    return "";
+  }
+
   function buildRows(rawRows, mapping, usdRate, headers = []) {
     return rawRows.map((raw, i) => {
       const get = (key) => mapping[key] ? (raw[mapping[key]] ?? "") : "";
@@ -2273,6 +2294,10 @@ function BulkImportPage({ showToast, onImport }) {
       // when a listing has variants — keep only the first as the primary SKU.
       const skuField = get("sku");
       const sku = skuField.split(",")[0]?.trim().toUpperCase() || "";
+      // Bangle/ring size & colour come from Etsy's VARIATION columns — not
+      // a mapped CSV field, so pull them out separately.
+      const size = extractVariationValues(raw, ["size", "diameter", "dimension"]);
+      const color = extractVariationValues(raw, ["colour", "color", "gem color", "gem colour"]);
       return {
         _rowNum: i + 2,
         name: title,
@@ -2280,7 +2305,7 @@ function BulkImportPage({ showToast, onImport }) {
         price, originalPrice, stock: stockVal, inStock: stockVal > 0,
         category: get("category") || detected.category || guessCategoryFromTitle(title) || "",
         occasion: get("occasion") || detected.occasion || "",
-        material: get("material"), image, sku,
+        material: get("material"), image, sku, size, color,
         isBestseller: detected.isBestseller, isTrending: detected.isTrending, isNew: detected.isNew,
         onSale: !!originalPrice,
       };
@@ -2313,7 +2338,7 @@ function BulkImportPage({ showToast, onImport }) {
 
   const totalRows = useMemo(() => batches.reduce((s, b) => s + b.rows.length, 0), [batches]);
 
-  const getReadyRows = (batch) => batch.rows.map(({ _rowNum, ...row }) => ({ ...toDbRow(row), sku: row.sku || "" })).filter(r => r.name && r.price);
+  const getReadyRows = (batch) => batch.rows.map(({ _rowNum, ...row }) => ({ ...toDbRow(row), sku: row.sku || "", size: row.size || "", color: row.color || "" })).filter(r => r.name && r.price);
 
   const doImport = async () => {
     const allRows = batches.flatMap(b => getReadyRows(b));
@@ -2345,7 +2370,7 @@ function BulkImportPage({ showToast, onImport }) {
       <div className="am-card" style={{ marginBottom: 16 }}>
         <div style={{ marginBottom: 16 }}>
           <h3 style={{ fontFamily: "'Playfair Display',serif", fontSize: 20, fontWeight: 400, color: "#2d2018", marginBottom: 4 }}>Upload CSV File</h3>
-          <p style={{ fontSize: 12, color: "#b8a898" }}>Drop your CSV — category, occasion, SKU, bestseller/trending/sale all auto-detected and fully editable per row before uploading.</p>
+          <p style={{ fontSize: 12, color: "#b8a898" }}>Drop your CSV — category, occasion, SKU, size, colour, bestseller/trending/sale all auto-detected and fully editable per row before uploading.</p>
         </div>
         <div onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)}
           onDrop={e => { e.preventDefault(); setDragging(false); handleFiles(e.dataTransfer.files); }}
@@ -2423,12 +2448,15 @@ function BatchEditor({ batch, onUpdateBatch, onUpdateRow, onRemoveRow }) {
               </div>
             ))}
           </div>
+          <p style={{ fontSize: 11, color: "#b8a898", marginTop: 10 }}>
+            Size and Colour are picked up automatically from Etsy's "VARIATION 1/2 NAME/VALUES" columns — no mapping needed. Edit per-row in the table below if a value looks wrong.
+          </p>
         </div>
       )}
       <div style={{ overflowX: "auto", borderRadius: 10, border: "1px solid #ede8e3" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1080 }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1240 }}>
           <thead><tr style={{ background: "#faf7f4" }}>
-            {["#", "Image", "Name", "SKU", "Category", "Occasion", "Price (₹)", "Stock", "Tags", ""].map(h => (
+            {["#", "Image", "Name", "SKU", "Category", "Occasion", "Size", "Colour", "Price (₹)", "Stock", "Tags", ""].map(h => (
               <th key={h} style={{ fontSize: 10, color: "#c8b8a8", fontWeight: 700, textAlign: "left", padding: "9px 10px", borderBottom: "1px solid #ede8e3", textTransform: "uppercase", whiteSpace: "nowrap" }}>{h}</th>
             ))}
           </tr></thead>
@@ -2462,6 +2490,14 @@ function BatchEditor({ batch, onUpdateBatch, onUpdateRow, onRemoveRow }) {
                       <option value="">—</option>
                       {OCCASIONS.map(o => <option key={o} value={o}>{o}</option>)}
                     </select>
+                  </td>
+                  <td style={{ padding: "8px 10px" }}>
+                    <input value={row.size || ""} onChange={e => onUpdateRow(batch.id, i, { size: e.target.value })}
+                      placeholder="e.g. 2.4, 2.6, 2.8" style={{ width: 100, border: "1px solid #ede8e3", borderRadius: 6, padding: "5px 7px", fontSize: 11, color: "#5a4a3e", background: "#fff" }} />
+                  </td>
+                  <td style={{ padding: "8px 10px" }}>
+                    <input value={row.color || ""} onChange={e => onUpdateRow(batch.id, i, { color: e.target.value })}
+                      placeholder="e.g. Gold, Silver" style={{ width: 100, border: "1px solid #ede8e3", borderRadius: 6, padding: "5px 7px", fontSize: 11, color: "#5a4a3e", background: "#fff" }} />
                   </td>
                   <td style={{ padding: "8px 10px" }}>
                     <input type="number" value={row.price} onChange={e => onUpdateRow(batch.id, i, { price: Number(e.target.value) || 0 })}
