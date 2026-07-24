@@ -210,7 +210,8 @@ function ProductRatingsProvider({ children }) {
 function useProducts() { return useContext(ProductsContext); }
 const CartUIContext = createContext({ openCart: () => {} });
 function useCartUI() { return useContext(CartUIContext); }
-
+const RecentlyViewedContext = createContext({ viewed: [], addViewed: () => {} });
+   function useRecentlyViewed() { return useContext(RecentlyViewedContext); }
 function ProductsProvider({ children }) {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
