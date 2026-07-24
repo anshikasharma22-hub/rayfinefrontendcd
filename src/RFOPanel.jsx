@@ -5,8 +5,54 @@ const SUPABASE_URL = "https://ajqqaeejotlghgilgajy.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFqcXFhZWVqb3RsZ2hnaWxnYWp5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjU2MTUsImV4cCI6MjA5NTY0MTYxNX0.fZ1MmCpMiQnwu7HsaK3zP4HXjxrLK6JseEZSUvIkreY";
 const SUPABASE_TABLE = "rayfinedatabase";
 
-const PRODUCT_COLUMNS = ["name","price","original_price","image","description","category","in_stock","stock","variants","material","occasion","is_bestseller","is_trending","is_new","is_visible","sku"];
+const PRODUCT_COLUMNS = [
+  "name",
+  "price",
+  "original_price",
+  "image",
+  "image2",
+  "image3",
+  "image4",
+  "image5",
+  "image6",
+  "image7",
+  "image8",
+  "image9",
+  "image10",
 
+  "description",
+  "category",
+  "in_stock",
+  "stock",
+
+  "variants",
+
+  "variation1_type",
+  "variation1_name",
+  "variation1_values",
+
+  "variation2_type",
+  "variation2_name",
+  "variation2_values",
+
+  "material",
+  "occasion",
+
+  "tags",
+  "taxonomy_id",
+  "section",
+  "state",
+  "who_made",
+  "when_made",
+  "video",
+
+  "is_bestseller",
+  "is_trending",
+  "is_new",
+  "is_visible",
+
+  "sku"
+];
 function sanitizeProduct(p) {
   const out = {};
   for (const k of PRODUCT_COLUMNS) { if (p[k] !== undefined) out[k] = p[k]; }
@@ -2248,14 +2294,46 @@ function AddProductPage({ showToast, onSave }) {
   const save = async () => {
     if (!validate()) return;
     setSaving(true);
-    const product = {
-      ...form,
-      price: Number(form.price),
-      originalPrice: Number(form.originalPrice) || null,
-      stock: Number(form.stock) || 0,
-      sku: (form.sku || "").trim().toUpperCase(),
-      variants: form.variants ? form.variants.split(",").map(v => v.trim()) : [],
-    };
+   const product = {
+  ...form,
+  price: Number(form.price),
+  originalPrice: Number(form.originalPrice) || null,
+  stock: Number(form.stock) || 0,
+  sku: (form.sku || "").trim().toUpperCase(),
+
+  variants: form.variants
+    ? form.variants.split(",").map(v => v.trim()).filter(Boolean)
+    : [],
+
+  size: form.size || "",
+  color: form.color || "",
+
+  variation1_type: form.variation1_type || "",
+  variation1_name: form.variation1_name || "",
+  variation1_values: form.variation1_values || "",
+
+  variation2_type: form.variation2_type || "",
+  variation2_name: form.variation2_name || "",
+  variation2_values: form.variation2_values || "",
+
+  image2: form.image2 || "",
+  image3: form.image3 || "",
+  image4: form.image4 || "",
+  image5: form.image5 || "",
+  image6: form.image6 || "",
+  image7: form.image7 || "",
+  image8: form.image8 || "",
+  image9: form.image9 || "",
+  image10: form.image10 || "",
+
+  tags: form.tags || "",
+  taxonomy_id: form.taxonomy_id || "",
+  section: form.section || "",
+  state: form.state || "",
+  who_made: form.who_made || "",
+  when_made: form.when_made || "",
+  video: form.video || "",
+};
     try {
       const row = { ...toDbRow(product), sku: product.sku };
       const savedData = await supabaseQuery(SUPABASE_TABLE, "POST", [row]);
