@@ -92,7 +92,7 @@ const OCCASIONS = [
   { name: "Vacation Ready", key: "vacation",    emoji: "🌴", img: "https://rayfinesite-3.onrender.com/images/vacation.jpg",    path: "/shop?occasion=Vacation" },
   { name: "Bridal",         key: "bridal",      emoji: "💍", img: "https://rayfinesite-3.onrender.com/images/1000128664.jpg",  path: "/shop?occasion=Bridal" },
   { name: "Everyday",       key: "everyday",    emoji: "☀️", img: "https://rayfinesite-3.onrender.com/images/bracelet.jpg",    path: "/shop?occasion=Everyday" },
- { name: "Deity",       key: "deity",    emoji: "🛕", img: "https://rayfinesite-3.onrender.com/images/deity.jpg",    path: "/shop?occasion=Deity" },
+ { name: "Deity",       key: "deity",    emoji: "🛕", img: "https://rayfinesite-3.onrender.com/images/Deity.jpg",    path: "/shop?occasion=Deity" },
 ];
 const CATEGORIES = [
   { name: "Earrings",        img: "https://rayfinesite-3.onrender.com/images/1000128648.jpg", path: "/shop?cat=Earring" },
@@ -103,7 +103,7 @@ const CATEGORIES = [
   { name: "Bangles",         img: "https://rayfinesite-3.onrender.com/images/bangles.jpg",    path: "/shop?cat=Bangle" },
   { name: "Gemstone Charms", img: "https://rayfinesite-3.onrender.com/images/pendant-3.jpg", path: "/shop?cat=Gemstone Charm" },
  
-  { name: "Temple Accessories", img: "https://rayfinesite-3.onrender.com/images/temple.jpg",    path: "/shop?cat=Temple Accessories" },
+  { name: "Temple Accessories", img: "https://rayfinesite-3.onrender.com/images/temple accessories.jpg",    path: "/shop?cat=Temple Accessories" },
 ];
 const TESTIMONIALS = [
   { name: "Ms. Heena Gupta",           text: "When it arrived, it was exactly as shown. So pretty. Very happy with my purchase!", product: "Katherine Bracelet",        rating: 5 },
