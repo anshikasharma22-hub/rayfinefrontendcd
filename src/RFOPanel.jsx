@@ -2353,14 +2353,15 @@ function BulkImportPage({ showToast, onImport }) {
 
   // Combine size / colour / other-options into a single variants string
   // before sending to Supabase — nothing captured from the CSV is dropped.
-  const getReadyRows = (batch) => batch.rows.map(({ _rowNum, size, color, options, ...row }) => {
-    const variantParts = [];
-    if (color) variantParts.push(color);
-    if (size) variantParts.push(size);
-    if (options) variantParts.push(options);
-    const variants = variantParts.length ? variantParts.join(" / ") : (row.variants || "");
-    return { ...toDbRow({ ...row, variants }), sku: row.sku || "" };
-  }).filter(r => r.name && r.price);
+ 
+const getReadyRows = (batch) => batch.rows.map(({ _rowNum, size, color, options, ...row }) => {
+  const variantParts = [];
+  if (color) variantParts.push(`Colour: ${color}`);
+  if (size) variantParts.push(`Size: ${size}`);
+  if (options) variantParts.push(options); // already "Name: values" from classifyVariations
+  const variants = variantParts.length ? variantParts.join(" | ") : (row.variants || "");
+  return { ...toDbRow({ ...row, variants }), sku: row.sku || "" };
+}).filter(r => r.name && r.price);
 
   const doImport = async () => {
     const allRows = batches.flatMap(b => getReadyRows(b));
