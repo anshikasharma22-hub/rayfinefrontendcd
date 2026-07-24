@@ -2263,17 +2263,33 @@ function BulkImportPage({ showToast, onImport }) {
   const SIZE_NAME_KEYWORDS = ["size", "diameter", "dimension", "length", "width", "strand", "inch", "centimetre", " cm"];
 const COLOR_NAME_KEYWORDS = ["colour", "color", "finish", "plating", "plated", "gemstone", "gem", "stone", "polish"];
 
-function extractVariationValues(raw, nameKeywords) {
+// ── Replace extractVariationValues with this ──
+function extractAllVariations(raw) {
+  const found = [];
   for (const n of [1, 2]) {
-    const typeCol = raw[`VARIATION ${n} TYPE`] || "";
-    const nameCol = (raw[`VARIATION ${n} NAME`] || "").toLowerCase();
+    const nameCol = (raw[`VARIATION ${n} NAME`] || "").trim();
     const valuesCol = raw[`VARIATION ${n} VALUES`] || "";
-    if (!typeCol && !nameCol) continue;
-    if (nameKeywords.some(k => nameCol.includes(k))) {
-      return valuesCol.split(",").map(v => v.trim()).filter(Boolean).join(", ");
-    }
+    if (!nameCol || !valuesCol.trim()) continue;
+    found.push({
+      name: nameCol,
+      values: valuesCol.split(",").map(v => v.trim()).filter(Boolean),
+    });
   }
-  return "";
+  return found;
+}
+
+function classifyVariations(raw) {
+  const all = extractAllVariations(raw);
+  let size = "", color = "";
+  const extras = [];
+  for (const v of all) {
+    const nl = v.name.toLowerCase();
+    if (!size && SIZE_NAME_KEYWORDS.some(k => nl.includes(k))) { size = v.values.join(", "); continue; }
+    if (!color && COLOR_NAME_KEYWORDS.some(k => nl.includes(k))) { color = v.values.join(", "); continue; }
+    // Doesn't match size/colour keywords — don't drop it, keep it as its own labeled option
+    extras.push(`${v.name}: ${v.values.join(", ")}`);
+  }
+  return { size, color, options: extras.join(" | ") };
 }
   function buildRows(rawRows, mapping, usdRate, headers = []) {
     return rawRows.map((raw, i) => {
@@ -2293,19 +2309,18 @@ const color = extractVariationValues(raw, COLOR_NAME_KEYWORDS) || (raw["Colour"]
       const skuField = get("sku");
       const sku = skuField.split(",")[0]?.trim().toUpperCase() || "";
       
-      return {
-        _rowNum: i + 2,
-        name: title,
-        description: get("description").replace(/\n/g, " ").trim().slice(0, 1000),
-        price, originalPrice, stock: stockVal, inStock: stockVal > 0,
-        category: get("category") || detected.category || guessCategoryFromTitle(title) || "",
-        occasion: get("occasion") || detected.occasion || "",
-        material: get("material"), image, sku, size, color,
-        isBestseller: detected.isBestseller, isTrending: detected.isTrending, isNew: detected.isNew,
-        onSale: !!originalPrice,
-      };
-    });
-  }
+    // ── In the return object of buildRows(), add options ──
+return {
+  _rowNum: i + 2,
+  name: title,
+  description: get("description").replace(/\n/g, " ").trim().slice(0, 1000),
+  price, originalPrice, stock: stockVal, inStock: stockVal > 0,
+  category: get("category") || detected.category || guessCategoryFromTitle(title) || "",
+  occasion: get("occasion") || detected.occasion || "",
+  material: get("material"), image, sku, size, color, options, // ← added
+  isBestseller: detected.isBestseller, isTrending: detected.isTrending, isNew: detected.isNew,
+  onSale: !!originalPrice,
+};
 
   const updateBatch = (id, patch) => {
     setBatches(prev => prev.map(b => {
@@ -2333,19 +2348,21 @@ const color = extractVariationValues(raw, COLOR_NAME_KEYWORDS) || (raw["Colour"]
 
   const totalRows = useMemo(() => batches.reduce((s, b) => s + b.rows.length, 0), [batches]);
 
- const getReadyRows = (batch) => batch.rows.map(({ _rowNum, size, color, ...row }) => {
-    const variantParts = [];
-    if (color) variantParts.push(color);
-    if (size) variantParts.push(size);
-    const variants = variantParts.length ? variantParts.join(" / ") : (row.variants || "");
-    return { ...toDbRow({ ...row, variants }), sku: row.sku || "" };
-  }).filter(r => r.name && r.price);
+
   const doImport = async () => {
     const allRows = batches.flatMap(b => getReadyRows(b));
     if (!allRows.length) { showToast("No valid rows to import", "error"); return; }
     setImporting(true); setProgress(0);
     const BATCH = 50;
-    let ok = 0, fail = 0;
+    let ok = 0, fail = 0;// ── Replace getReadyRows() so "options" isn't lost on import ──
+const getReadyRows = (batch) => batch.rows.map(({ _rowNum, size, color, options, ...row }) => {
+  const variantParts = [];
+  if (color) variantParts.push(color);
+  if (size) variantParts.push(size);
+  if (options) variantParts.push(options);
+  const variants = variantParts.length ? variantParts.join(" / ") : (row.variants || "");
+  return { ...toDbRow({ ...row, variants }), sku: row.sku || "" };
+}).filter(r => r.name && r.price);
     for (let i = 0; i < allRows.length; i += BATCH) {
       const chunk = allRows.slice(i, i + BATCH);
       try { await supabaseQuery(SUPABASE_TABLE, "POST", chunk); ok += chunk.length; }
@@ -2456,7 +2473,7 @@ function BatchEditor({ batch, onUpdateBatch, onUpdateRow, onRemoveRow }) {
       <div style={{ overflowX: "auto", borderRadius: 10, border: "1px solid #ede8e3" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1240 }}>
           <thead><tr style={{ background: "#faf7f4" }}>
-            {["#", "Image", "Name", "SKU", "Category", "Occasion", "Size", "Colour", "Price (₹)", "Stock", "Tags", ""].map(h => (
+           {["#", "Image", "Name", "SKU", "Category", "Occasion", "Size", "Colour", "Other Options", "Price (₹)", "Stock", "Tags", ""].map(h => (
               <th key={h} style={{ fontSize: 10, color: "#c8b8a8", fontWeight: 700, textAlign: "left", padding: "9px 10px", borderBottom: "1px solid #ede8e3", textTransform: "uppercase", whiteSpace: "nowrap" }}>{h}</th>
             ))}
           </tr></thead>
@@ -2469,10 +2486,11 @@ function BatchEditor({ batch, onUpdateBatch, onUpdateRow, onRemoveRow }) {
                   <td style={{ padding: "8px 10px" }}>
                     {row.image ? <img src={row.image} alt="" style={{ width: 34, height: 34, objectFit: "cover", borderRadius: 6 }} onError={e => { e.target.style.display = "none"; }} /> : <div style={{ width: 34, height: 34, background: "#f5f0ea", borderRadius: 6 }} />}
                   </td>
-                  <td style={{ padding: "8px 10px", maxWidth: 200 }}>
-                    <input value={row.name} onChange={e => onUpdateRow(batch.id, i, { name: e.target.value })}
-                      style={{ width: "100%", border: incomplete && !row.name ? "1.5px solid #e07070" : "1px solid #ede8e3", borderRadius: 6, padding: "5px 7px", fontSize: 12, fontFamily: "'Playfair Display',serif", color: "#2d2018", background: "#fff" }} />
-                  </td>
+                  <td style={{ padding: "8px 10px" }}>
+  <input value={row.options || ""} onChange={e => onUpdateRow(batch.id, i, { options: e.target.value })}
+    placeholder="e.g. ADD ON: Set of 1, Set of 5"
+    style={{ width: 160, border: "1px solid #ede8e3", borderRadius: 6, padding: "5px 7px", fontSize: 11, color: "#5a4a3e", background: "#fff" }} />
+</td>
                   <td style={{ padding: "8px 10px" }}>
                     <input value={row.sku || ""} onChange={e => onUpdateRow(batch.id, i, { sku: e.target.value.toUpperCase() })}
                       placeholder="—" style={{ width: 80, border: "1px solid #ede8e3", borderRadius: 6, padding: "5px 7px", fontSize: 11, fontFamily: "monospace", fontWeight: 700, color: "#b07a5a", background: "#fff", textTransform: "uppercase" }} />
