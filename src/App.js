@@ -141,20 +141,7 @@ function sanitizeImageUrl(url) {
 }
 
 // ✅ Already achha hai but ensure id is always string + consistent
-function normalizeProduct(p) {
-  const stockVal = p.stock || 0;
-  return {
-    ...p,
-    id: String(p._id || p.id),
-    inStock: p.in_stock && stockVal > 0,
-    stock: stockVal,
-    originalPrice: p.original_price || p.originalPrice || null, // ✅
-    isBestseller: !!(p.is_bestseller ?? p.isBestseller),
-    isTrending: !!(p.is_trending ?? p.isTrending),
-    isNew: !!(p.is_new ?? p.isNew),
-    image: sanitizeImageUrl(p.image),
-  };
-}
+
 function useAdminAuth() {
   const [isAdmin, setIsAdmin] = useState(() => !!localStorage.getItem("admin_token"));
   const syncAdmin = useCallback(() => setIsAdmin(!!localStorage.getItem("admin_token")), []);
@@ -167,8 +154,28 @@ function useAdminAuth() {
 // ─────────────────────────────────────────────
 // RECENTLY VIEWED CONTEXT
 // ─────────────────────────────────────────────
-const RecentlyViewedContext = createContext({ viewed: [], addViewed: () => {} });
-function useRecentlyViewed() { return useContext(RecentlyViewedContext); }
+function normalizeProduct(p) {
+  const stockVal = p.stock || 0;
+  const rawVariants = p.variants;
+  const variantsArr = Array.isArray(rawVariants)
+    ? rawVariants
+    : (typeof rawVariants === "string" && rawVariants.trim()
+        ? rawVariants.split(/[\/,]/).map(s => s.trim()).filter(Boolean)
+        : []);
+
+  return {
+    ...p,
+    id: String(p._id || p.id),
+    inStock: p.in_stock && stockVal > 0,
+    stock: stockVal,
+    originalPrice: p.original_price || p.originalPrice || null,
+    isBestseller: !!(p.is_bestseller ?? p.isBestseller),
+    isTrending: !!(p.is_trending ?? p.isTrending),
+    isNew: !!(p.is_new ?? p.isNew),
+    image: sanitizeImageUrl(p.image),
+    variants: variantsArr,
+  };
+}
 // ─────────────────────────────────────────────
 // PRODUCTS CONTEXT — single shared fetch
 // ─────────────────────────────────────────────
