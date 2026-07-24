@@ -156,13 +156,7 @@ function useAdminAuth() {
 // ─────────────────────────────────────────────
 function normalizeProduct(p) {
   const stockVal = p.stock || 0;
-  const rawVariants = p.variants;
-  const variantsArr = Array.isArray(rawVariants)
-    ? rawVariants
-    : (typeof rawVariants === "string" && rawVariants.trim()
-        ? rawVariants.split(/[\/,]/).map(s => s.trim()).filter(Boolean)
-        : []);
-
+  const variantGroups = parseVariantGroups(p.variants);
   return {
     ...p,
     id: String(p._id || p.id),
@@ -173,8 +167,24 @@ function normalizeProduct(p) {
     isTrending: !!(p.is_trending ?? p.isTrending),
     isNew: !!(p.is_new ?? p.isNew),
     image: sanitizeImageUrl(p.image),
-    variants: variantsArr,
+    variants: variantGroups.flatMap(g => g.values), // old flat list, still used for chips
+    variantGroups,                                  // NEW: labelled groups for selectors
   };
+}
+
+  function parseVariantGroups(raw) {
+  if (!raw) return [];
+  const str = Array.isArray(raw) ? raw.join(" | ") : String(raw);
+  if (str.includes(":")) {
+    return str.split("|").map(s => s.trim()).filter(Boolean).map(group => {
+      const [name, valuesStr] = group.split(":");
+      if (!valuesStr) return null;
+      return { name: name.trim(), values: valuesStr.split(",").map(v => v.trim()).filter(Boolean) };
+    }).filter(Boolean);
+  }
+  // legacy flat list — no labels, treat as single generic group
+  const values = str.split(/[\/,]/).map(s => s.trim()).filter(Boolean);
+  return values.length ? [{ name: "Option", values }] : [];
 }
 // ─────────────────────────────────────────────
 // PRODUCTS CONTEXT — single shared fetch
@@ -2560,12 +2570,39 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
   const { addViewed } = useRecentlyViewed();
 
   const product = products.find(p => p.id === id);
-
+const [selectedVariants, setSelectedVariants] = useState({});
+useEffect(() => {
+  if (!product?.variantGroups) return;
+  const defaults = {};
+  product.variantGroups.forEach(g => { defaults[g.name] = g.values[0]; });
+  setSelectedVariants(defaults);
+}, [product?.id]);
   useEffect(() => {
     if (product) addViewed(product);
     window.scrollTo(0, 0);
   }, [product, addViewed]);
-
+{product.variantGroups?.length > 0 && (
+  <div style={{ marginBottom: 24 }}>
+    {product.variantGroups.map(g => (
+      <div key={g.name} style={{ marginBottom: 14 }}>
+        <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: "var(--text-muted)", marginBottom: 8 }}>
+          {g.name}: <span style={{ color: "var(--text)", textTransform: "none" }}>{selectedVariants[g.name]}</span>
+        </p>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {g.values.map(v => (
+            <button key={v} onClick={() => setSelectedVariants(prev => ({ ...prev, [g.name]: v }))}
+              style={{
+                padding: "8px 16px", borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit",
+                border: selectedVariants[g.name] === v ? "1.5px solid var(--primary)" : "1.5px solid var(--border)",
+                background: selectedVariants[g.name] === v ? "var(--primary)" : "#fff",
+                color: selectedVariants[g.name] === v ? "#fff" : "var(--text-muted)",
+              }}>{v}</button>
+          ))}
+        </div>
+      </div>
+    ))}
+  </div>
+)}
   if (loading) {
     return (
       <div style={{ textAlign: "center", padding: "120px 20px", fontFamily: "Cormorant Garamond, serif", fontSize: 22, fontStyle: "italic", color: "var(--text-muted)" }}>
