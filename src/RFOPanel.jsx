@@ -28,20 +28,68 @@ function normalizeProduct(p) {
 }
 function toDbRow(p) {
   let originalPrice = p.originalPrice ?? null;
-  if (p.onSale && !originalPrice && p.price) originalPrice = Math.round(p.price * 1.25);
+  if (p.onSale && !originalPrice && p.price)
+    originalPrice = Math.round(p.price * 1.25);
   if (!p.onSale) originalPrice = p.originalPrice || null;
+
   return sanitizeProduct({
     name: p.name,
     price: p.price,
     original_price: originalPrice,
     image: p.image,
+    image2: p.image2 || "",
+    image3: p.image3 || "",
+    image4: p.image4 || "",
+    image5: p.image5 || "",
+    image6: p.image6 || "",
+    image7: p.image7 || "",
+    image8: p.image8 || "",
+    image9: p.image9 || "",
+    image10: p.image10 || "",
+
     description: p.description,
     category: p.category,
+
     in_stock: p.inStock,
     stock: Math.max(0, p.stock || 0),
-    variants: Array.isArray(p.variants) ? p.variants.join(", ") : (p.variants || ""),
+
+    sku: p.sku || "",
+
+    variants: Array.isArray(p.variants)
+      ? p.variants.join(", ")
+      : (p.variants || ""),
+
     material: p.material || "",
     occasion: p.occasion || "",
+    tags: p.tags || "",
+
+    variation1_type: p.variation1_type || "",
+    variation1_name: p.variation1_name || "",
+    variation1_values: p.variation1_values || "",
+
+    variation2_type: p.variation2_type || "",
+    variation2_name: p.variation2_name || "",
+    variation2_values: p.variation2_values || "",
+
+    section: p.section || "",
+    state: p.state || "",
+    taxonomy_id: p.taxonomy_id || "",
+
+    who_made: p.who_made || "",
+    when_made: p.when_made || "",
+    renewal_option: p.renewal_option || "",
+    is_supply: !!p.is_supply,
+
+    length: p.length || null,
+    width: p.width || null,
+    height: p.height || null,
+    dimension_unit: p.dimension_unit || "",
+
+    weight: p.weight || null,
+    weight_unit: p.weight_unit || "",
+
+    video: p.video || "",
+
     is_bestseller: !!p.isBestseller,
     is_trending: !!p.isTrending,
     is_new: !!p.isNew,
@@ -51,17 +99,63 @@ function toDbRow(p) {
 
 function fromDbRow(r) {
   const stockVal = r.stock || 0;
+
   return {
     ...r,
+
     id: r.id,
-    sku: r.sku || r.SKU || r.sku_code || "",
+
+    sku: r.sku || "",
     originalPrice: r.original_price,
+
+    image: r.image || "",
+    image2: r.image2 || "",
+    image3: r.image3 || "",
+    image4: r.image4 || "",
+    image5: r.image5 || "",
+    image6: r.image6 || "",
+    image7: r.image7 || "",
+    image8: r.image8 || "",
+    image9: r.image9 || "",
+    image10: r.image10 || "",
+
+    tags: r.tags || "",
+
+    variation1_type: r.variation1_type || "",
+    variation1_name: r.variation1_name || "",
+    variation1_values: r.variation1_values || "",
+
+    variation2_type: r.variation2_type || "",
+    variation2_name: r.variation2_name || "",
+    variation2_values: r.variation2_values || "",
+
+    section: r.section || "",
+    state: r.state || "",
+    taxonomy_id: r.taxonomy_id || "",
+
+    who_made: r.who_made || "",
+    when_made: r.when_made || "",
+    renewal_option: r.renewal_option || "",
+    is_supply: !!r.is_supply,
+
+    length: r.length,
+    width: r.width,
+    height: r.height,
+    dimension_unit: r.dimension_unit || "",
+
+    weight: r.weight,
+    weight_unit: r.weight_unit || "",
+
+    video: r.video || "",
+
     inStock: r.in_stock && stockVal > 0,
     stock: stockVal,
+
     isBestseller: !!r.is_bestseller,
     isTrending: !!r.is_trending,
     isNew: !!r.is_new,
     isVisible: r.is_visible !== false,
+
     onSale: !!r.original_price,
   };
 }
@@ -189,7 +283,7 @@ function guessCategoryFromTitle(title = "") {
   if (t.includes("ring") && !t.includes("nose")) return "Ring";
   if (t.includes("anklet") || t.includes("payal")) return "Anklet";
   if (t.includes("pendant") || t.includes("pendent") || t.includes("locket")) return "Pendants";
-  if (t.includes("nose ring") || t.includes("nath") || t.includes("nose pin")) return "Nose Ring";
+  
   if (t.includes("temple") || t.includes("mukut") || t.includes("deity")) return "Temple Accessories";
   return "";
 }
@@ -230,38 +324,96 @@ const PRODUCT_FIELDS = [
   { key: "price", label: "Price", required: true, type: "number" },
   { key: "originalPrice", label: "Original Price", required: false, type: "number" },
   { key: "stock", label: "Stock / Quantity", required: false, type: "number" },
+
   { key: "category", label: "Category", required: false, type: "category" },
   { key: "occasion", label: "Occasion", required: false, type: "occasion" },
   { key: "material", label: "Material", required: false, type: "text" },
+
   { key: "image", label: "Image URL", required: false, type: "text" },
+  { key: "image2", label: "Image 2", required: false, type: "text" },
+  { key: "image3", label: "Image 3", required: false, type: "text" },
+  { key: "image4", label: "Image 4", required: false, type: "text" },
+  { key: "image5", label: "Image 5", required: false, type: "text" },
+  { key: "image6", label: "Image 6", required: false, type: "text" },
+  { key: "image7", label: "Image 7", required: false, type: "text" },
+  { key: "image8", label: "Image 8", required: false, type: "text" },
+  { key: "image9", label: "Image 9", required: false, type: "text" },
+  { key: "image10", label: "Image 10", required: false, type: "text" },
+
   { key: "sku", label: "SKU", required: false, type: "text" },
-  { key: "tags", label: "Tags (for auto-detect)", required: false, type: "text" },
+  { key: "tags", label: "Tags", required: false, type: "text" },
+
+  { key: "variation1_type", label: "Variation 1 Type", required: false, type: "text" },
+  { key: "variation1_name", label: "Variation 1 Name", required: false, type: "text" },
+  { key: "variation1_values", label: "Variation 1 Values", required: false, type: "text" },
+
+  { key: "variation2_type", label: "Variation 2 Type", required: false, type: "text" },
+  { key: "variation2_name", label: "Variation 2 Name", required: false, type: "text" },
+  { key: "variation2_values", label: "Variation 2 Values", required: false, type: "text" },
+
+  { key: "taxonomy_id", label: "Taxonomy ID", required: false, type: "text" },
+  { key: "section", label: "Section", required: false, type: "text" },
+  { key: "state", label: "State", required: false, type: "text" },
+
+  { key: "who_made", label: "Who Made", required: false, type: "text" },
+  { key: "when_made", label: "When Made", required: false, type: "text" },
+
+  { key: "video", label: "Video", required: false, type: "text" },
 ];
 
 function autoMapHeaders(headers) {
   const map = {};
   const norm = h => h.toLowerCase().replace(/[^a-z0-9]/g, "");
+
   const aliases = {
     name: ["title", "name", "productname", "itemname"],
     description: ["description", "desc"],
     price: ["price", "amount", "cost"],
     originalPrice: ["originalprice", "compareatprice", "mrp", "listprice"],
     stock: ["quantity", "qty", "stock", "inventory", "available"],
+
     category: ["category", "type", "producttype"],
     occasion: ["occasion"],
     material: ["materials", "material"],
+
     image: ["image1", "image", "imageurl", "mainimage", "photo"],
+    image2: ["image2"],
+    image3: ["image3"],
+    image4: ["image4"],
+    image5: ["image5"],
+    image6: ["image6"],
+    image7: ["image7"],
+    image8: ["image8"],
+    image9: ["image9"],
+    image10: ["image10"],
+
     sku: ["sku", "skucode", "productcode", "itemcode"],
     tags: ["tags", "tag", "keywords"],
+
+    variation1_type: ["variation1type"],
+    variation1_name: ["variation1name"],
+    variation1_values: ["variation1values"],
+
+    variation2_type: ["variation2type"],
+    variation2_name: ["variation2name"],
+    variation2_values: ["variation2values"],
+
+    who_made: ["whomade"],
+    when_made: ["whenmade"],
+    section: ["section"],
+    state: ["state"],
+    taxonomy_id: ["taxonomyid"],
+    video: ["video"]
   };
+
   for (const field of PRODUCT_FIELDS) {
     const opts = aliases[field.key] || [field.key];
     const found = headers.find(h => opts.includes(norm(h)));
     map[field.key] = found || "";
   }
+
   return map;
 }
-
 function isUSDPriceCSV(headers) {
   return headers.some(h => /currency/i.test(h)) || headers.some(h => /^TITLE$/i.test(h));
 }
@@ -2286,19 +2438,61 @@ function BulkImportPage({ showToast, onImport }) {
       const skuField = get("sku");
       const sku = skuField.split(",")[0]?.trim().toUpperCase() || "";
 
-      return {
-        _rowNum: i + 2,
-        name: title,
-        description: get("description").replace(/\n/g, " ").trim().slice(0, 1000),
-        price, originalPrice, stock: stockVal, inStock: stockVal > 0,
-        category: get("category") || detected.category || guessCategoryFromTitle(title) || "",
-        occasion: get("occasion") || detected.occasion || "",
-        material: get("material"), image, sku, size, color, options,
-        isBestseller: detected.isBestseller, isTrending: detected.isTrending, isNew: detected.isNew,
-        onSale: !!originalPrice,
-      };
-    });
-  }
+     return {
+  _rowNum: i + 2,
+
+  name: title,
+  description: get("description").replace(/\n/g, " ").trim().slice(0, 1000),
+
+  price,
+  originalPrice,
+
+  stock: stockVal,
+  inStock: stockVal > 0,
+
+  category: get("category") || detected.category || guessCategoryFromTitle(title) || "",
+  occasion: get("occasion") || detected.occasion || "",
+  material: get("material"),
+
+  image,
+  image2: raw["IMAGE2"] || "",
+  image3: raw["IMAGE3"] || "",
+  image4: raw["IMAGE4"] || "",
+  image5: raw["IMAGE5"] || "",
+  image6: raw["IMAGE6"] || "",
+  image7: raw["IMAGE7"] || "",
+  image8: raw["IMAGE8"] || "",
+  image9: raw["IMAGE9"] || "",
+  image10: raw["IMAGE10"] || "",
+
+  sku,
+  tags,
+
+  size,
+  color,
+  options,
+
+  variation1_type: raw["VARIATION 1 TYPE"] || "",
+  variation1_name: raw["VARIATION 1 NAME"] || "",
+  variation1_values: raw["VARIATION 1 VALUES"] || "",
+
+  variation2_type: raw["VARIATION 2 TYPE"] || "",
+  variation2_name: raw["VARIATION 2 NAME"] || "",
+  variation2_values: raw["VARIATION 2 VALUES"] || "",
+
+  who_made: raw["WHO MADE"] || "",
+  when_made: raw["WHEN MADE"] || "",
+  section: raw["SECTION"] || "",
+  state: raw["STATE"] || "",
+  taxonomy_id: raw["TAXONOMY ID"] || "",
+  video: raw["VIDEO"] || "",
+
+  isBestseller: detected.isBestseller,
+  isTrending: detected.isTrending,
+  isNew: detected.isNew,
+
+  onSale: !!originalPrice,
+};
 
   const handleFiles = (fileList) => {
     const files = Array.from(fileList || []).filter(f => f.name.toLowerCase().endsWith(".csv"));
@@ -2354,15 +2548,57 @@ function BulkImportPage({ showToast, onImport }) {
   // Combine size / colour / other-options into a single variants string
   // before sending to Supabase — nothing captured from the CSV is dropped.
  
-const getReadyRows = (batch) => batch.rows.map(({ _rowNum, size, color, options, ...row }) => {
-  const variantParts = [];
-  if (color) variantParts.push(`Colour: ${color}`);
-  if (size) variantParts.push(`Size: ${size}`);
-  if (options) variantParts.push(options); // already "Name: values" from classifyVariations
-  const variants = variantParts.length ? variantParts.join(" | ") : (row.variants || "");
-  return { ...toDbRow({ ...row, variants }), sku: row.sku || "" };
-}).filter(r => r.name && r.price);
+const getReadyRows = (batch) =>
+  batch.rows
+    .map(({ _rowNum, size, color, options, ...row }) => {
+      const variantParts = [];
 
+      if (color) variantParts.push(`Colour: ${color}`);
+      if (size) variantParts.push(`Size: ${size}`);
+      if (options) variantParts.push(options);
+
+      const variants =
+        variantParts.length > 0
+          ? variantParts.join(" | ")
+          : (row.variants || "");
+
+      return {
+        ...toDbRow({
+          ...row,
+          variants,
+
+          tags: row.tags,
+
+          variation1_type: row.variation1_type,
+          variation1_name: row.variation1_name,
+          variation1_values: row.variation1_values,
+
+          variation2_type: row.variation2_type,
+          variation2_name: row.variation2_name,
+          variation2_values: row.variation2_values,
+
+          image2: row.image2,
+          image3: row.image3,
+          image4: row.image4,
+          image5: row.image5,
+          image6: row.image6,
+          image7: row.image7,
+          image8: row.image8,
+          image9: row.image9,
+          image10: row.image10,
+
+          who_made: row.who_made,
+          when_made: row.when_made,
+          section: row.section,
+          state: row.state,
+          taxonomy_id: row.taxonomy_id,
+          video: row.video,
+        }),
+
+        sku: row.sku || "",
+      };
+    })
+    .filter((r) => r.name && r.price);
   const doImport = async () => {
     const allRows = batches.flatMap(b => getReadyRows(b));
     if (!allRows.length) { showToast("No valid rows to import", "error"); return; }
