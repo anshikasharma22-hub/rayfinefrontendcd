@@ -2287,9 +2287,9 @@ function extractVariationValues(raw, nameKeywords) {
       const originalPrice = origRaw ? (usdRate !== 1 ? Math.round(origRaw * usdRate) : Math.round(origRaw)) : null;
       const stockVal = parseInt(get("stock")) || 0;
       const image = collectGalleryImages(raw, headers, mapping.image);
-     const size = extractVariationValues(raw, SIZE_NAME_KEYWORDS);
-     const color = extractVariationValues(raw, COLOR_NAME_KEYWORDS);
-      
+     
+      const size = extractVariationValues(raw, SIZE_NAME_KEYWORDS) || (raw["Size"] || raw["SIZE"] || "").trim();
+const color = extractVariationValues(raw, COLOR_NAME_KEYWORDS) || (raw["Colour"] || raw["COLOUR"] || raw["Color"] || raw["COLOR"] || "").trim();
       const skuField = get("sku");
       const sku = skuField.split(",")[0]?.trim().toUpperCase() || "";
       
