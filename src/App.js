@@ -154,9 +154,38 @@ function useAdminAuth() {
 // ─────────────────────────────────────────────
 // RECENTLY VIEWED CONTEXT
 // ─────────────────────────────────────────────
+function parseVariantGroups(raw, p = {}) {
+  let groups = [];
+  if (raw) {
+    const str = Array.isArray(raw) ? raw.join(" | ") : String(raw);
+    if (str.includes(":")) {
+      groups = str.split("|").map(s => s.trim()).filter(Boolean).map(group => {
+        const [name, valuesStr] = group.split(":");
+        if (!valuesStr) return null;
+        return { name: name.trim(), values: valuesStr.split(",").map(v => v.trim()).filter(Boolean) };
+      }).filter(Boolean);
+    } else {
+      const values = str.split(/[\/,]/).map(s => s.trim()).filter(Boolean);
+      if (values.length) groups = [{ name: "Option", values }];
+    }
+  }
+  // ── FALLBACK: "variants" text khaali/unparsed ho toh
+  // dedicated variation1 / variation2 columns se group banao ──
+  if (!groups.length) {
+    [[p.variation1_name, p.variation1_values], [p.variation2_name, p.variation2_values]]
+      .forEach(([name, valuesStr]) => {
+        if (name && valuesStr) {
+          const values = String(valuesStr).split(",").map(v => v.trim()).filter(Boolean);
+          if (values.length) groups.push({ name: name.trim(), values });
+        }
+      });
+  }
+  return groups;
+}
+
 function normalizeProduct(p) {
   const stockVal = p.stock || 0;
- const variantGroups = parseVariantGroups(p.variants, p); 
+  const variantGroups = parseVariantGroups(p.variants, p);
   return {
     ...p,
     id: String(p._id || p.id),
@@ -171,6 +200,11 @@ function normalizeProduct(p) {
     variantGroups,                                  // NEW: labelled groups for selectors
   };
 }
+
+// ─────────────────────────────────────────────
+// PRODUCTS CONTEXT — single shared fetch
+// ─────────────────────────────────────────────
+const ProductsContext = createContext({ products: [], loading: true, refetch: () => {} });
 
 // ── PRODUCT RATINGS CONTEXT — real aggregated review data per product ──
 const ProductRatingsContext = createContext({});
