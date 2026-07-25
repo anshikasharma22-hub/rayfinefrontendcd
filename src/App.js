@@ -80,7 +80,7 @@ const HERO_SLIDES = [
     bg: "https://rayfinesite-3.onrender.com/images/wallpaper1.jpg.jpeg",
     eyebrow: "Ships Worldwide",
     title: ["Crafted with", "Love"],
-    desc: "From Jaipur to your doorstep — across 140+ countries. Use code GIFT15 for 15% off your order.",
+    desc: "From Jaipur to your doorstep — across 140+ countries.",
   },
 ];
 
@@ -1784,7 +1784,7 @@ function Home({ cart, setCart, wishlist, setWishlist }) {
       <HeroSlider />
 
       <div className="sale-banner">
-        <span>🔥 SALE IS LIVE — Use Code <strong>GIFT15</strong> for Extra 15% Off!</span>
+        <span>🔥 SALE IS LIVE — Shop Now!</span>
         <Link to="/shop?cat=sale" className="sale-banner-btn">Shop Sale</Link>
       </div>
 
@@ -2647,23 +2647,17 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
   if (product.isNew) badges.push({ label: "New", bg: "#2c7a4b" });
   if (discountPct) badges.push({ label: `${discountPct}% OFF`, bg: "var(--primary)" });
 
- const addToCart = () => {
+  const addToCart = () => {
     if (!product.inStock) return;
-    const variantLabel = product.variantGroups?.length
-      ? product.variantGroups.map(g => `${g.name}: ${selectedVariants[g.name]}`).join(", ")
-      : "";
     if (inCart) {
-      setCart(cart.map(c =>
-        c.id === product.id
-          ? { ...c, quantity: c.quantity + 1, selectedVariant: variantLabel || c.selectedVariant }
-          : c
-      ));
+      setCart(cart.map(c => c.id === product.id ? { ...c, quantity: c.quantity + 1 } : c));
     } else {
-      setCart([...cart, { ...product, quantity: 1, selectedVariant: variantLabel }]);
+      setCart([...cart, { ...product, quantity: 1 }]);
     }
     showToast(`${product.name} added!`, "success");
     openCart();
   };
+
   const toggleWishlist = () => {
     if (inWishlist) {
       setWishlist(wishlist.filter(w => w.id !== product.id));
@@ -2742,11 +2736,11 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
                 {formatPrice(product.originalPrice, currency)}
               </span>
             )}
-            {/* AUDIT FIX (Sale/Promo Consistency): explicit discount % + code,
-                so GIFT15 is visible at the point of decision, not just the homepage hero. */}
+            {/* AUDIT FIX (Sale/Promo Consistency): explicit discount % shown
+                at the point of decision, not just the homepage hero. */}
             {discountPct && (
               <span style={{ fontSize: 11, fontWeight: 700, color: "#c0392b" }}>
-                {discountPct}% OFF · Code GIFT15
+                {discountPct}% OFF
               </span>
             )}
           </div>
