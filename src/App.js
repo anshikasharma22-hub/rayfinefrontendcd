@@ -172,20 +172,10 @@ function normalizeProduct(p) {
   };
 }
 
-  
-// ─────────────────────────────────────────────
-// PRODUCTS CONTEXT — single shared fetch
-// ─────────────────────────────────────────────
-const ProductsContext = createContext({ products: [], loading: true, refetch: () => {} });
 // ── PRODUCT RATINGS CONTEXT — real aggregated review data per product ──
 const ProductRatingsContext = createContext({});
 function useProductRatings() { return useContext(ProductRatingsContext); }
 
-function ProductRatingsProvider({ children }) {
-  const [ratings, setRatings] = useState({});
-  useEffect(() => {
-    fetch("https://rayfinesite-3.onrender.com/api/reviews")
-// ── PRODUCT RATINGS CONTEXT ──
 function ProductRatingsProvider({ children }) {
   const [ratings, setRatings] = useState({});
   useEffect(() => {
