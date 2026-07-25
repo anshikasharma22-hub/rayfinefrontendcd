@@ -31,13 +31,17 @@ function CartDrawer({ cart, setCart, open, onClose }) {
   const updateQty = (itemId, delta) => {
     setCart((prev) =>
       prev
-        .map((p) =>
-          (p._id || p.id) === itemId ? { ...p, quantity: p.quantity + delta } : p
-        )
+        .map((p) => {
+          if ((p._id || p.id) !== itemId) return p;
+          const maxQty = Math.max(0, Number(p.stock) || 0);
+          const nextQty = p.quantity + delta;
+          // Don't let quantity go above available stock, or below 0
+          const clamped = maxQty > 0 ? Math.min(nextQty, maxQty) : nextQty;
+          return { ...p, quantity: clamped };
+        })
         .filter((p) => p.quantity > 0)
     );
   };
-
   const removeItem = (itemId) => {
     setRemovingId(itemId);
     setTimeout(() => {
@@ -138,23 +142,21 @@ function CartDrawer({ cart, setCart, open, onClose }) {
                           <span className="cart-item-variant">{item.selectedVariant}</span>
                         )}
                         <p className="cart-item-price">₹{(item.price * item.quantity).toLocaleString()}</p>
-                        <div className="qty-controls qty-controls-v2">
+                       <div className="qty-controls qty-controls-v2">
                           <button onClick={() => updateQty(id, -1)}>−</button>
                           <span>{item.quantity}</span>
-                          <button onClick={() => updateQty(id, 1)}>+</button>
+                          <button
+                            onClick={() => updateQty(id, 1)}
+                            disabled={Number(item.stock) > 0 && item.quantity >= Number(item.stock)}
+                          >
+                            +
+                          </button>
                         </div>
-                      </div>
-                      <button
-                        className="cart-item-remove cart-item-remove-v2"
-                        onClick={() => removeItem(id)}
-                        title="Remove"
-                      >
-                        🗑
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
+                        {Number(item.stock) > 0 && item.quantity >= Number(item.stock) && (
+                          <p style={{ fontSize: 10, color: "#c0392b", fontWeight: 600, marginTop: 4 }}>
+                            Only {item.stock} in stock
+                          </p>
+                        )}
 
               {/* Coupon */}
               <div className="cart-coupon-v2">
