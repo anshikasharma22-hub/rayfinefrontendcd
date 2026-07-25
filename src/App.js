@@ -2647,17 +2647,23 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
   if (product.isNew) badges.push({ label: "New", bg: "#2c7a4b" });
   if (discountPct) badges.push({ label: `${discountPct}% OFF`, bg: "var(--primary)" });
 
-  const addToCart = () => {
+ const addToCart = () => {
     if (!product.inStock) return;
+    const variantLabel = product.variantGroups?.length
+      ? product.variantGroups.map(g => `${g.name}: ${selectedVariants[g.name]}`).join(", ")
+      : "";
     if (inCart) {
-      setCart(cart.map(c => c.id === product.id ? { ...c, quantity: c.quantity + 1 } : c));
+      setCart(cart.map(c =>
+        c.id === product.id
+          ? { ...c, quantity: c.quantity + 1, selectedVariant: variantLabel || c.selectedVariant }
+          : c
+      ));
     } else {
-      setCart([...cart, { ...product, quantity: 1 }]);
+      setCart([...cart, { ...product, quantity: 1, selectedVariant: variantLabel }]);
     }
     showToast(`${product.name} added!`, "success");
     openCart();
   };
-
   const toggleWishlist = () => {
     if (inWishlist) {
       setWishlist(wishlist.filter(w => w.id !== product.id));
