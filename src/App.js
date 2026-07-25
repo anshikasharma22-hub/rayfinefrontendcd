@@ -2570,29 +2570,50 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
   const { addViewed } = useRecentlyViewed();
 
   const product = products.find(p => p.id === id);
-const [selectedVariants, setSelectedVariants] = useState({});
-useEffect(() => {
-  if (!product?.variantGroups) return;
-  const defaults = {};
-  product.variantGroups.forEach(g => { defaults[g.name] = g.values[0]; });
-  setSelectedVariants(defaults);
-}, [product?.id]);
+  const [selectedVariants, setSelectedVariants] = useState({});
+
+  useEffect(() => {
+    if (!product?.variantGroups) return;
+    const defaults = {};
+    product.variantGroups.forEach(g => { defaults[g.name] = g.values[0]; });
+    setSelectedVariants(defaults);
+  }, [product?.id]);
+
   useEffect(() => {
     if (product) addViewed(product);
     window.scrollTo(0, 0);
   }, [product, addViewed]);
+
+  // ✅ GUARDS YAHAN — product.xxx ko chhoone se PEHLE
+  if (loading) {
+    return (
+      <div style={{ textAlign: "center", padding: "120px 20px", fontFamily: "Cormorant Garamond, serif", fontSize: 22, fontStyle: "italic", color: "var(--text-muted)" }}>
+        Loading product...
+      </div>
+    );
+  }
+
+  if (!product) {
+    return (
+      <div style={{ textAlign: "center", padding: "100px 20px" }}>
+        <div style={{ fontSize: 48, marginBottom: 16 }}>💎</div>
+        <p style={{ color: "var(--text-muted)", fontFamily: "Cormorant Garamond, serif", fontSize: 22, fontStyle: "italic", marginBottom: 20 }}>
+          Product not found.
+        </p>
+        <Link to="/shop" className="btn-primary">Back to Shop</Link>
+      </div>
+    );
+  }
+
+  // ✅ ab yahan se product.xxx safe hai
   const rating = ratings[(product.name || "").toLowerCase().trim()];
   const inCart = cart.find(c => c.id === product.id);
   const inWishlist = wishlist.find(w => w.id === product.id);
 
-  // --- AUDIT FIX (Tier 6 - Sale/Promo Consistency): derive discount %
-  // so the site-wide GIFT15 sale actually shows on the PDP, not just the hero banner.
   const discountPct = product.originalPrice
     ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
     : null;
 
-  // --- AUDIT FIX (Product Discovery / Badge system): PDP should carry the same
-  // Bestseller / New / Sale badges that already work on the homepage tiles.
   const badges = [];
   if (product.isBestseller) badges.push({ label: "Bestseller", bg: "#c0392b" });
   if (product.isNew) badges.push({ label: "New", bg: "#2c7a4b" });
@@ -2620,6 +2641,8 @@ useEffect(() => {
   };
 
   return (
+    <div className="page-content">
+      {/* ... baaki wahi rehne do jo tha ... */}
     <div className="page-content">
       {/* Breadcrumb */}
       <div style={{ maxWidth: 1100, margin: "0 auto", padding: "40px 24px 20px", fontSize: 12, color: "var(--text-muted)" }}>
