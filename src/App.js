@@ -309,6 +309,8 @@ function CurrencyDropdown() {
   const { currency, setCurrency } = useCurrency();
   return (
     <select
+      id="currencySelect"
+      name="currencySelect"
       value={currency.code}
       onChange={e => setCurrency(CURRENCIES.find(c => c.code === e.target.value))}
       style={{
@@ -359,6 +361,8 @@ function PincodeChecker() {
       </p>
       <div style={{ display: "flex", gap: 8 }}>
         <input
+          id="pincode"
+          name="pincode"
           placeholder="Enter Pincode"
           value={pin}
           maxLength={6}
@@ -478,6 +482,8 @@ function Navbar({ cart, wishlist, onCartOpen, user }) {
             <form onSubmit={handleSearch} style={{ display: "flex", gap: 10 }}>
               <input
                 ref={searchRef}
+                id="navSearch"
+                name="navSearch"
                 value={searchVal}
                 onChange={e => setSearchVal(e.target.value)}
                 placeholder="Search jewellery, categories..."
@@ -793,6 +799,8 @@ function OrderTracking() {
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginBottom: "16px" }}>
         <input
+          id="trackOrderId"
+          name="trackOrderId"
           placeholder="Order ID (e.g. RFO-2024-1234)"
           value={orderId}
           onChange={e => { setOrderId(e.target.value); setPhone(""); }}
@@ -803,6 +811,8 @@ function OrderTracking() {
         />
         <div style={{ textAlign: "center", fontSize: "11px", color: "var(--text-muted)", letterSpacing: "1px" }}>— OR —</div>
         <input
+          id="trackPhone"
+          name="trackPhone"
           placeholder="Registered Phone Number"
           value={phone}
           onChange={e => { setPhone(e.target.value); setOrderId(""); }}
@@ -1214,20 +1224,24 @@ function WriteReviewModal({ onClose, onSubmitted, defaultProduct }) {
 
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
           <input
+            id="reviewerName"
+            name="reviewerName"
             placeholder="Your Name *"
             value={form.name}
             onChange={e => setForm({ ...form, name: e.target.value })}
             style={{ padding: "12px 14px", border: "1.5px solid var(--border)", borderRadius: "6px", fontSize: "14px", outline: "none", fontFamily: "inherit" }}
           />
           <input
+            id="reviewProduct"
+            name="reviewProduct"
             placeholder="Product (optional, e.g. Kundan Jhumka Set)"
             value={form.product}
             onChange={e => setForm({ ...form, product: e.target.value })}
             style={{ padding: "12px 14px", border: "1.5px solid var(--border)", borderRadius: "6px", fontSize: "14px", outline: "none", fontFamily: "inherit" }}
           />
           <div>
-            <label style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "1px", textTransform: "uppercase", color: "var(--text-muted)", display: "block", marginBottom: "6px" }}>Rating</label>
-            <div style={{ display: "flex", gap: "6px" }}>
+            <label htmlFor="reviewRating" style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "1px", textTransform: "uppercase", color: "var(--text-muted)", display: "block", marginBottom: "6px" }}>Rating</label>
+            <div id="reviewRating" style={{ display: "flex", gap: "6px" }}>
               {[1, 2, 3, 4, 5].map(n => (
                 <button
                   key={n}
@@ -1238,6 +1252,8 @@ function WriteReviewModal({ onClose, onSubmitted, defaultProduct }) {
             </div>
           </div>
           <textarea
+            id="reviewText"
+            name="reviewText"
             placeholder="Share your experience... *"
             rows={4}
             value={form.text}
@@ -2035,12 +2051,14 @@ function Shop({ cart, setCart, wishlist, setWishlist }) {
 
       <div className="shop-controls">
         <input
+          id="shopSearch"
+          name="shopSearch"
           className="shop-search"
           placeholder="🔍 Search jewellery..."
           value={search}
           onChange={e => setSearch(e.target.value)}
         />
-        <select className="shop-sort" value={sort} onChange={e => setSort(e.target.value)}>
+        <select id="shopSort" name="shopSort" className="shop-sort" value={sort} onChange={e => setSort(e.target.value)}>
           <option value="default">Sort: Featured</option>
           <option value="newest">Sort: Newest</option>
           <option value="low">Price: Low to High</option>
@@ -2067,6 +2085,8 @@ function Shop({ cart, setCart, wishlist, setWishlist }) {
     </p>
           <div style={{ display: "flex", gap: 16, alignItems: "center", maxWidth: 400 }}>
             <input
+              id="priceRange"
+              name="priceRange"
               type="range" min={0} max={50000} step={500} value={priceRange[1]}
               onChange={e => setPriceRange([priceRange[0], Number(e.target.value)])}
               style={{ flex: 1, accentColor: "var(--primary)" }}
@@ -2295,9 +2315,9 @@ function Contact() {
           </div>
         </div>
         <div className="contact-form">
-          <input placeholder="Your Name"    value={form.name}    onChange={e => setForm({ ...form, name: e.target.value })} />
-          <input placeholder="Your Email"   value={form.email}   onChange={e => setForm({ ...form, email: e.target.value })} />
-          <textarea placeholder="Your Message" rows={5} value={form.message} onChange={e => setForm({ ...form, message: e.target.value })} />
+          <input id="contactName" name="contactName" placeholder="Your Name"    value={form.name}    onChange={e => setForm({ ...form, name: e.target.value })} />
+          <input id="contactEmail" name="contactEmail" placeholder="Your Email"   value={form.email}   onChange={e => setForm({ ...form, email: e.target.value })} />
+          <textarea id="contactMessage" name="contactMessage" placeholder="Your Message" rows={5} value={form.message} onChange={e => setForm({ ...form, message: e.target.value })} />
           {status && (
             <p style={{ color: status.type === "success" ? "#27ae60" : "#c0392b", fontSize: "13px", fontWeight: 600, margin: "-4px 0 4px" }}>
               {status.text}
@@ -2600,6 +2620,8 @@ function CustomerAccount({ userAuth }) {
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             {mode === "signup" && (
               <input
+                id="accName"
+                name="accName"
                 placeholder="Full Name *"
                 value={form.name}
                 onChange={e => setForm({ ...form, name: e.target.value })}
@@ -2609,6 +2631,8 @@ function CustomerAccount({ userAuth }) {
               />
             )}
             <input
+              id="accEmail"
+              name="accEmail"
               placeholder="Email Address *"
               type="email"
               value={form.email}
@@ -2618,6 +2642,8 @@ function CustomerAccount({ userAuth }) {
               onBlur={e => e.target.style.borderColor = "var(--border)"}
             />
             <input
+              id="accPassword"
+              name="accPassword"
               placeholder="Password *"
               type="password"
               value={form.password}
