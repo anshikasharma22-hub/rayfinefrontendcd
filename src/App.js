@@ -444,6 +444,7 @@ function Navbar({ cart, wishlist, onCartOpen, user }) {
   const loc = useLocation();
   const navigate = useNavigate();
   const searchRef = useRef(null);
+  useBodyLock(searchOpen || menuOpen);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 10);
@@ -719,8 +720,38 @@ function HeroSlider() {
 }
 
 // ─────────────────────────────────────────────
-// ORDER TRACKING
+// ORDER TRACKING — connected to real Supabase `orders` table
+// (previously this always returned found:false, regardless of input)
 // ─────────────────────────────────────────────
+const TRACK_SUPABASE_URL = "https://ajqqaeejotlghgilgajy.supabase.co";
+const TRACK_SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFqcXFhZWVqb3RsZ2hnaWxnYWp5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjU2MTUsImV4cCI6MjA5NTY0MTYxNX0.fZ1MmCpMiQnwu7HsaK3zP4HXjxrLK6JseEZSUvIkreY";
+
+async function fetchOrdersByIdOrPhone({ orderId, phone }) {
+  let query = "orders?select=*";
+  if (orderId.trim()) query += `&id=eq.${encodeURIComponent(orderId.trim())}`;
+  else if (phone.trim()) query += `&phone=eq.${encodeURIComponent(phone.trim())}`;
+
+  const res = await fetch(`${TRACK_SUPABASE_URL}/rest/v1/${query}`, {
+    headers: {
+      apikey: TRACK_SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${TRACK_SUPABASE_ANON_KEY}`,
+    },
+  });
+  if (!res.ok) throw new Error(`Lookup failed (${res.status})`);
+  const data = await res.json();
+  return Array.isArray(data) ? data : [];
+}
+
+const TRACK_STEPS = [
+  { label: "Order Placed", icon: "🛍️" },
+  { label: "Payment Confirmed", icon: "✅" },
+  { label: "Packed & Dispatched", icon: "📦" },
+  { label: "In Transit", icon: "🚚" },
+  { label: "Out for Delivery", icon: "🏠" },
+  { label: "Delivered", icon: "🎉" },
+];
+const TRACK_STATUS_STEP = { new: 1, processing: 2, shipped: 3, out_for_delivery: 4, delivered: 5, cancelled: -1 };
+
 function OrderTracking() {
   const [orderId, setOrderId] = useState("");
   const [phone, setPhone] = useState("");
@@ -733,10 +764,18 @@ function OrderTracking() {
       setError("Please enter your Order ID or Phone Number.");
       return;
     }
-    setError(""); setLoading(true); setResult(null);
-    await new Promise(r => setTimeout(r, 1400));
-    setLoading(false);
-    setResult({ found: false });
+    setError("");
+    setLoading(true);
+    setResult(null);
+    try {
+      const orders = await fetchOrdersByIdOrPhone({ orderId, phone });
+      setResult({ found: orders.length > 0, orders });
+    } catch (err) {
+      setError("Could not check your order right now. Please try again or WhatsApp us.");
+      setResult(null);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const inputStyle = {
@@ -756,7 +795,8 @@ function OrderTracking() {
         <input
           placeholder="Order ID (e.g. RFO-2024-1234)"
           value={orderId}
-          onChange={e => setOrderId(e.target.value)}
+          onChange={e => { setOrderId(e.target.value); setPhone(""); }}
+          onKeyDown={e => e.key === "Enter" && trackOrder()}
           style={inputStyle}
           onFocus={e => e.target.style.borderColor = "var(--primary)"}
           onBlur={e => e.target.style.borderColor = "var(--border)"}
@@ -765,7 +805,8 @@ function OrderTracking() {
         <input
           placeholder="Registered Phone Number"
           value={phone}
-          onChange={e => setPhone(e.target.value)}
+          onChange={e => { setPhone(e.target.value); setOrderId(""); }}
+          onKeyDown={e => e.key === "Enter" && trackOrder()}
           style={inputStyle}
           onFocus={e => e.target.style.borderColor = "var(--primary)"}
           onBlur={e => e.target.style.borderColor = "var(--border)"}
@@ -779,6 +820,7 @@ function OrderTracking() {
       >
         {loading ? "Tracking..." : "Track Order →"}
       </button>
+
       {result && !result.found && (
         <div style={{ background: "#fff8f5", border: "1px solid #f0ddd0", borderRadius: "10px", padding: "20px", textAlign: "center" }}>
           <div style={{ fontSize: "28px", marginBottom: "8px" }}>🔍</div>
@@ -787,6 +829,53 @@ function OrderTracking() {
           <a href="https://wa.me/918690666771" target="_blank" rel="noreferrer" style={{ display: "inline-block", padding: "10px 24px", background: "#25D366", color: "#fff", borderRadius: "6px", fontSize: "12px", fontWeight: 700, letterSpacing: "1.5px", textDecoration: "none", textTransform: "uppercase" }}>💬 WhatsApp Us</a>
         </div>
       )}
+
+      {result?.found && result.orders.map(order => {
+        const step = TRACK_STATUS_STEP[order.status] ?? 0;
+        return (
+          <div key={order.id} style={{ background: "#fff", border: "1px solid var(--border-light)", borderRadius: "12px", padding: "20px", marginBottom: 10 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 14 }}>
+              <div>
+                <p style={{ fontWeight: 700, color: "var(--text)", fontSize: 15 }}>{order.id}</p>
+                <p style={{ fontSize: 12, color: "var(--text-muted)" }}>{order.customer_name || order.customer}</p>
+              </div>
+              <span style={{ fontSize: 11, fontWeight: 700, padding: "4px 10px", borderRadius: 20, background: "var(--cream)", color: "var(--primary)", textTransform: "capitalize" }}>
+                {(order.status || "new").replace("_", " ")}
+              </span>
+            </div>
+
+            {order.status !== "cancelled" ? (
+              <div style={{ position: "relative", paddingLeft: 28 }}>
+                <div style={{ position: "absolute", left: 11, top: 8, bottom: 8, width: 2, background: "var(--border-light)", borderRadius: 2 }} />
+                {TRACK_STEPS.map((s, i) => {
+                  const done = i < step;
+                  const active = i === step;
+                  return (
+                    <div key={i} style={{ position: "relative", paddingBottom: i < TRACK_STEPS.length - 1 ? 12 : 0 }}>
+                      <div style={{ position: "absolute", left: -28, top: 0, width: 22, height: 22, borderRadius: "50%", background: done ? "#7dba7d" : active ? "var(--primary)" : "var(--border-light)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, zIndex: 1 }}>
+                        {done ? "✓" : s.icon}
+                      </div>
+                      <p style={{ fontSize: 12, fontWeight: active ? 700 : 400, color: done || active ? "var(--text)" : "var(--text-light)" }}>{s.label}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p style={{ fontSize: 12, color: "#c0392b", fontWeight: 600, textAlign: "center", padding: "6px 0" }}>✕ This order was cancelled</p>
+            )}
+
+            {order.courier_name && (
+              <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--border-light)", background: "var(--cream)", borderRadius: 8, padding: "10px 12px" }}>
+                <p style={{ fontSize: 11, fontWeight: 700, color: "var(--text-muted)", marginBottom: 6 }}>📦 TRACKING INFO</p>
+                <p style={{ fontSize: 12, color: "var(--text)", marginBottom: 4 }}><strong>Courier:</strong> {order.courier_name}</p>
+                <p style={{ fontSize: 12, color: "var(--text)", marginBottom: 4 }}><strong>Tracking #:</strong> {order.tracking_number}</p>
+                {order.estimated_delivery && <p style={{ fontSize: 12, color: "var(--text)" }}><strong>Est. Delivery:</strong> {order.estimated_delivery}</p>}
+              </div>
+            )}
+          </div>
+        );
+      })}
+
       <p style={{ textAlign: "center", fontSize: "12px", color: "var(--text-muted)", marginTop: "14px" }}>
         Need help?{" "}
         <a href="https://wa.me/918690666771" target="_blank" rel="noreferrer" style={{ color: "var(--primary)", fontWeight: 600, textDecoration: "none" }}>WhatsApp us</a>
@@ -1085,6 +1174,7 @@ function WriteReviewModal({ onClose, onSubmitted, defaultProduct }) {
   const [form, setForm] = useState({ name: "", product: defaultProduct || "", rating: 5, text: "" });
   const [sending, setSending] = useState(false);   
   const [error, setError] = useState("");  
+  useBodyLock(true);
 
   const submit = async () => {
   if (!form.name.trim() || !form.text.trim()) {
@@ -1177,8 +1267,6 @@ function WriteReviewModal({ onClose, onSubmitted, defaultProduct }) {
 // ─────────────────────────────────────────────
 // REVIEWS SECTION — NEW, enhanced carousel
 // ─────────────────────────────────────────────
-// Replace the entire ReviewsSection() function in App.js with this:
-
 function ReviewsSection() {
   const [activeIdx, setActiveIdx] = useState(0);
   const [isAnimating, setIsAnimating] = useState(false);
@@ -1472,6 +1560,46 @@ function TrendingSection({ cart, setCart, wishlist, setWishlist }) {
     </section>
   );
 }
+
+// ─────────────────────────────────────────────
+// RECENTLY VIEWED — shows products the customer already opened
+// ─────────────────────────────────────────────
+function RecentlyViewedSection({ cart, setCart, wishlist, setWishlist }) {
+  const { viewed } = useRecentlyViewed();
+
+  if (!viewed || viewed.length === 0) return null;
+
+  return (
+    <section style={{ padding: "60px 0", background: "var(--cream)" }}>
+      <div style={{
+        display: "flex", justifyContent: "space-between", alignItems: "flex-end",
+        padding: "0 40px 28px",
+      }}>
+        <div>
+          <p style={{ fontSize: "11px", letterSpacing: "2px", textTransform: "uppercase", color: "var(--primary)", fontWeight: 600, marginBottom: 6 }}>
+            Pick Up Where You Left Off
+          </p>
+          <h2 style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "clamp(24px,3vw,36px)", fontWeight: 400, color: "var(--text)", lineHeight: 1.2 }}>
+            Recently Viewed
+          </h2>
+        </div>
+      </div>
+
+      <div style={{
+        display: "flex", gap: 14, overflowX: "auto",
+        padding: "0 40px 16px", scrollSnapType: "x mandatory",
+        WebkitOverflowScrolling: "touch",
+      }}>
+        {viewed.map(p => (
+          <div key={p._id || p.id} style={{ minWidth: 200, maxWidth: 200, flexShrink: 0, scrollSnapAlign: "start" }}>
+            <ProductCard product={p} cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 // ── PRODUCT-SPECIFIC REVIEWS ──
 function ProductReviews({ product }) {
   const [reviews, setReviews] = useState([]);
@@ -1549,6 +1677,7 @@ function QuickViewModal({ product, onClose, cart, setCart, wishlist, setWishlist
   const { openCart } = useCartUI();
   const navigate = useNavigate();
   const ratings = useProductRatings();
+  useBodyLock(true);
   const rating = ratings[(product.name || "").toLowerCase().trim()];
   const inCart = cart.find(c => c.id === product.id);
   const discount = product.originalPrice
@@ -1615,9 +1744,6 @@ function QuickViewModal({ product, onClose, cart, setCart, wishlist, setWishlist
   );
 }
 
-// ─────────────────────────────────────────────
-// PRODUCT CARD (single source of truth — badges, ratings, wishlist, quick view)
-// ─────────────────────────────────────────────
 // ─────────────────────────────────────────────
 // PRODUCT CARD (single source of truth — badges, ratings, wishlist, quick view)
 // ─────────────────────────────────────────────
@@ -1801,6 +1927,9 @@ function Home({ cart, setCart, wishlist, setWishlist }) {
 
       {/* 4. Trending Now — product grid */}
       <TrendingSection cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />
+
+      {/* 4.5. Recently Viewed */}
+      <RecentlyViewedSection cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />
 
       {/* 5. Reviews / Testimonials — carousel */}
       <ReviewsSection />
@@ -2114,8 +2243,6 @@ function About() {
 // ─────────────────────────────────────────────
 // CONTACT
 // ─────────────────────────────────────────────
-// Replace the existing Contact() function in App.js with this:
-
 function Contact() {
   const [form, setForm] = useState({ name: "", email: "", message: "" });
   const [sending, setSending] = useState(false);
@@ -2780,6 +2907,8 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
               🚚 Order within {product.dispatchCutoffHours || 12} hrs for next-day dispatch
             </p>
           )}
+
+          <PincodeChecker />
 
           <p style={{ fontSize: 14, color: "var(--text-muted)", lineHeight: 1.8, marginBottom: 24 }}>
             {product.description}
