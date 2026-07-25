@@ -2571,7 +2571,8 @@ function BulkImportPage({ showToast, onImport }) {
 
   onSale: !!originalPrice,
 };
-
+    });
+  }
   const handleFiles = (fileList) => {
     const files = Array.from(fileList || []).filter(f => f.name.toLowerCase().endsWith(".csv"));
     if (!files.length) { showToast("Only .csv files please", "error"); return; }
