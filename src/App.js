@@ -2636,8 +2636,6 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
 
   return (
     <div className="page-content">
-      {/* ... baaki wahi rehne do jo tha ... */}
-    <div className="page-content">
       {/* Breadcrumb */}
       <div style={{ maxWidth: 1100, margin: "0 auto", padding: "40px 24px 20px", fontSize: 12, color: "var(--text-muted)" }}>
         <Link to="/" style={{ color: "var(--text-muted)", textDecoration: "none" }}>Home</Link>
