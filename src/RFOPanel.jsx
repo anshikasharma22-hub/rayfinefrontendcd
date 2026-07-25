@@ -2201,12 +2201,129 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
                   {OCCASIONS.map(o => <option key={o} value={o}>{o}</option>)}
                 </select>
               </div>
-             <div style={{ gridColumn: "span 2" }}>
+              <div style={{ gridColumn: "span 2" }}>
                 <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 5 }}>Material</label>
                 <input value={editForm.material || ""} onChange={e => setEditForm({ ...editForm, material: e.target.value })}
                   style={{ width: "100%", padding: "11px 13px", border: "1.5px solid #e8e0d8", borderRadius: 10, fontSize: 13, background: "#faf7f4", color: "#2d2018" }} />
               </div>
 
+              {/* 👇 NAYA — Bangle Size Variation (variation1_*) */}
+              <div style={{ gridColumn: "span 2" }}>
+                <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 5 }}>
+                  Bangle Size Variation (comma separated)
+                </label>
+                <input
+                  value={editForm.variation1_values || ""}
+                  onChange={e => setEditForm({
+                    ...editForm,
+                    variation1_type: "Size",
+                    variation1_name: "Size",
+                    variation1_values: e.target.value,
+                  })}
+                  placeholder="e.g. 2.4, 2.6, 2.8"
+                  style={{ width: "100%", padding: "11px 13px", border: "1.5px solid #e8e0d8", borderRadius: 10, fontSize: 13, background: "#faf7f4", color: "#2d2018" }}
+                />
+              </div>
+
+              {/* 👇 NAYA — Colour Variation (variation2_*) */}
+              <div style={{ gridColumn: "span 2" }}>
+                <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 5 }}>
+                  Colour (comma separated)
+                </label>
+                <input
+                  value={editForm.variation2_values || ""}
+                  onChange={e => setEditForm({
+                    ...editForm,
+                    variation2_type: "Colour",
+                    variation2_name: "Colour",
+                    variation2_values: e.target.value,
+                  })}
+                  placeholder="e.g. Gold, Silver, Rose Gold"
+                  style={{ width: "100%", padding: "11px 13px", border: "1.5px solid #e8e0d8", borderRadius: 10, fontSize: 13, background: "#faf7f4", color: "#2d2018" }}
+                />
+              </div>
+              {/* 👆 yaha tak naya */}
+
+              {/* Multi-image gallery manager — isse touch mat karna */}
+              <div style={{ gridColumn: "span 2" }}>
+                <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 8 }}>
+                  Gallery Images ({getGalleryUrls(editForm).length})
+                </label>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+                  {getGalleryUrls(editForm).map((img, i) => (
+                    <div key={i} style={{ position: "relative", width: 64, height: 64 }}>
+                      <img src={img} alt="" style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 8, border: "1px solid #ede8e3" }}
+                        onError={e => { e.target.src = "https://placehold.co/64x64"; }} />
+                      <button
+                        onClick={() => {
+                          const urls = getGalleryUrls(editForm);
+                          urls.splice(i, 1);
+                          setEditForm({ ...editForm, ...gallerySlotsFromUrls(urls) });
+                        }}
+                        style={{ position: "absolute", top: -6, right: -6, width: 20, height: 20, borderRadius: "50%", background: "#c44a4a", color: "#fff", border: "2px solid #fff", cursor: "pointer", fontSize: 11, lineHeight: "16px", padding: 0 }}
+                      >✕</button>
+                      {i === 0 && (
+                        <span style={{ position: "absolute", bottom: -6, left: 0, right: 0, textAlign: "center", fontSize: 8, fontWeight: 700, color: "#b07a5a", background: "#fdf5ee", borderRadius: 4 }}>MAIN</span>
+                      )}
+                    </div>
+                  ))}
+                  {getGalleryUrls(editForm).length < 10 && (
+                    <label style={{ width: 64, height: 64, border: "2px dashed #e8e0d8", borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", fontSize: 20, color: "#c8b8a8", background: "#faf7f4" }}>
+                      ＋
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        style={{ display: "none" }}
+                        onChange={e => {
+                          const files = Array.from(e.target.files || []);
+                          if (!files.length) return;
+                          const existing = getGalleryUrls(editForm);
+                          const remainingSlots = 10 - existing.length;
+                          const toRead = files.slice(0, Math.max(0, remainingSlots));
+                          if (!toRead.length) { showToast("Max 10 images reached", "error"); return; }
+                          let pending = toRead.length;
+                          const newImgs = [];
+                          toRead.forEach(file => {
+                            if (file.size > 5 * 1024 * 1024) { pending--; return; }
+                            const reader = new FileReader();
+                            reader.onload = ev => {
+                              newImgs.push(ev.target.result);
+                              pending--;
+                              if (pending === 0) {
+                                setEditForm(f => ({ ...f, ...gallerySlotsFromUrls([...getGalleryUrls(f), ...newImgs]) }));
+                              }
+                            };
+                            reader.readAsDataURL(file);
+                          });
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+                <p style={{ fontSize: 10, color: "#c8b8a8" }}>First image is the main tile image. Add up to 10 for a full gallery.</p>
+              </div>
+
+            </div>
+            <div style={{ marginBottom: 14 }}>
+              <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 5 }}>Description</label>
+              <textarea rows={3} value={editForm.description || ""} onChange={e => setEditForm({ ...editForm, description: e.target.value })}
+                style={{ width: "100%", padding: "11px 13px", border: "1.5px solid #e8e0d8", borderRadius: 10, fontSize: 13, background: "#faf7f4", color: "#2d2018", resize: "vertical" }} />
+            </div>
+            <div style={{ marginBottom: 16, display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {[["inStock", "📦 In Stock"], ["isBestseller", "⭐ Bestseller"], ["isTrending", "🔥 Trending"], ["isNew", "✨ New"], ["onSale", "🏷 On Sale"], ["isVisible", "👁 Visible"]].map(([k, lbl]) => (
+                <label key={k} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, cursor: "pointer", color: "#5a4a3e" }}>
+                  <input type="checkbox" checked={!!editForm[k]} onChange={e => setEditForm({ ...editForm, [k]: e.target.checked })} style={{ accentColor: "#d4a574", width: 15, height: 15 }} />{lbl}
+                </label>
+              ))}
+            </div>
+            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+              <button onClick={() => { setEditingProduct(null); setEditForm(null); }} style={{ padding: "11px 20px", borderRadius: 10, border: "1px solid #e8e0d8", background: "#fff", cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#b8a898", fontFamily: "inherit" }}>Cancel</button>
+              <button onClick={saveEdit} style={{ padding: "11px 20px", borderRadius: 10, border: "none", background: "linear-gradient(135deg,#d4a574,#b07a5a)", cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#fff", fontFamily: "inherit" }}>Save Changes →</button>
+            </div>
+          </div>
+        </div>
+      )}
               {/* Multi-image gallery manager — FIXED: now reads/writes the
                   real image1..image10 columns (via getGalleryUrls /
                   gallerySlotsFromUrls) instead of comma-joining everything
