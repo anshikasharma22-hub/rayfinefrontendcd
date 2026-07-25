@@ -58,20 +58,22 @@ function sanitizeProduct(p) {
   for (const k of PRODUCT_COLUMNS) { if (p[k] !== undefined) out[k] = p[k]; }
   return out;
 }
-function normalizeProduct(p) {
-  const stockVal = p.stock || 0;
-  return {
-    ...p,
-    id: p._id || p.id,
-    inStock: p.in_stock && stockVal > 0,
-    stock: stockVal,
-    originalPrice: p.original_price,
-    isBestseller: !!p.is_bestseller,
-    isTrending: !!p.is_trending,
-    isNew: !!p.is_new,
-    image: p.image?.replace(/^http:\/\//i, "https://")?.split(",")[0]?.trim(),
-  };
+
+// ── Gallery image helpers ──────────────────────
+// image1..image10 are the ONLY source of truth for multi-image galleries.
+// `image` (slot 1) is also treated as "the cover image" everywhere else in
+// the app, so it must always hold a single URL — never a comma-joined list.
+const IMAGE_KEYS = ["image", "image2", "image3", "image4", "image5", "image6", "image7", "image8", "image9", "image10"];
+
+function getGalleryUrls(obj) {
+  return IMAGE_KEYS.map(k => (obj?.[k] || "").trim()).filter(Boolean);
 }
+function gallerySlotsFromUrls(urls) {
+  const slots = {};
+  IMAGE_KEYS.forEach((k, i) => { slots[k] = (urls[i] || "").trim(); });
+  return slots;
+}
+
 function toDbRow(p) {
   let originalPrice = p.originalPrice ?? null;
   if (p.onSale && !originalPrice && p.price)
@@ -82,16 +84,7 @@ function toDbRow(p) {
     name: p.name,
     price: p.price,
     original_price: originalPrice,
-    image: p.image,
-    image2: p.image2 || "",
-    image3: p.image3 || "",
-    image4: p.image4 || "",
-    image5: p.image5 || "",
-    image6: p.image6 || "",
-    image7: p.image7 || "",
-    image8: p.image8 || "",
-    image9: p.image9 || "",
-    image10: p.image10 || "",
+    ...gallerySlotsFromUrls(getGalleryUrls(p)),
 
     description: p.description,
     category: p.category,
@@ -123,16 +116,6 @@ function toDbRow(p) {
 
     who_made: p.who_made || "",
     when_made: p.when_made || "",
-    renewal_option: p.renewal_option || "",
-    is_supply: !!p.is_supply,
-
-    length: p.length || null,
-    width: p.width || null,
-    height: p.height || null,
-    dimension_unit: p.dimension_unit || "",
-
-    weight: p.weight || null,
-    weight_unit: p.weight_unit || "",
 
     video: p.video || "",
 
@@ -181,16 +164,6 @@ function fromDbRow(r) {
 
     who_made: r.who_made || "",
     when_made: r.when_made || "",
-    renewal_option: r.renewal_option || "",
-    is_supply: !!r.is_supply,
-
-    length: r.length,
-    width: r.width,
-    height: r.height,
-    dimension_unit: r.dimension_unit || "",
-
-    weight: r.weight,
-    weight_unit: r.weight_unit || "",
 
     video: r.video || "",
 
@@ -209,6 +182,10 @@ function fromDbRow(r) {
 const USD_TO_INR_DEFAULT = 83.5;
 const API = "https://rayfinesite-3.onrender.com/api";
 const ADMIN_PASSWORD = "rayfine@20";
+// NOTE: this is a client-side-only gate (visible in bundled JS, bypassable via
+// devtools). It keeps casual visitors out but is NOT real access control.
+// Real protection needs Supabase Auth (or another server-side check) — flag
+// this to the client as a follow-up, don't rely on it for sensitive data.
 
 async function supabaseQuery(path, method = "GET", body = null) {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
@@ -229,6 +206,24 @@ async function supabaseQuery(path, method = "GET", body = null) {
   if (!text) return null;
   try { return JSON.parse(text); } catch { return null; }
 }
+
+// Fetches every row for a query, paging past PostgREST's default row cap
+// (commonly 1000) instead of silently truncating large catalogs.
+async function supabaseQueryAll(path, pageSize = 1000) {
+  let all = [];
+  let offset = 0;
+  // eslint-disable-next-line no-constant-condition
+  while (true) {
+    const sep = path.includes("?") ? "&" : "?";
+    const page = await supabaseQuery(`${path}${sep}limit=${pageSize}&offset=${offset}`);
+    const rows = Array.isArray(page) ? page : [];
+    all = all.concat(rows);
+    if (rows.length < pageSize) break;
+    offset += pageSize;
+  }
+  return all;
+}
+
 // Upsert a row into a Supabase table using an on-conflict key, so tile settings
 // (image / visibility) actually persist instead of living only in local state.
 async function supabaseUpsert(table, rows, onConflictCols) {
@@ -578,37 +573,51 @@ function OrderTrackingPage({ showToast }) {
         }
       );
 
+      // Track whether the notification emails actually succeeded instead of
+      // assuming success just because the fetch() call didn't throw.
+      let warning = "";
+
       if (trackingForm.notifyCustomer) {
         const order = orders.find(o => o.id === trackingForm.orderId);
         if (order && order.customer_email) {
-          await fetch("https://rayfinesite-3.onrender.com/api/send-tracking-email", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              email: order.customer_email,
-              orderId: trackingForm.orderId,
-              courierName: trackingForm.courierName,
-              trackingNumber: trackingForm.trackingNumber,
-              estimatedDelivery: trackingForm.estimatedDelivery,
-              customerName: order.customer_name || order.customer,
-            }),
-          });
+          try {
+            const emailRes = await fetch("https://rayfinesite-3.onrender.com/api/send-tracking-email", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                email: order.customer_email,
+                orderId: trackingForm.orderId,
+                courierName: trackingForm.courierName,
+                trackingNumber: trackingForm.trackingNumber,
+                estimatedDelivery: trackingForm.estimatedDelivery,
+                customerName: order.customer_name || order.customer,
+              }),
+            });
+            if (!emailRes.ok) warning = " — customer email failed to send";
+          } catch {
+            warning = " — customer email failed to send";
+          }
         }
       }
 
-      await fetch("https://rayfinesite-3.onrender.com/api/send-admin-notification", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: "bhaveshgemsonline@gmail.com",
-          orderId: trackingForm.orderId,
-          courierName: trackingForm.courierName,
-          trackingNumber: trackingForm.trackingNumber,
-          estimatedDelivery: trackingForm.estimatedDelivery,
-        }),
-      });
+      try {
+        const adminRes = await fetch("https://rayfinesite-3.onrender.com/api/send-admin-notification", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: "bhaveshgemsonline@gmail.com",
+            orderId: trackingForm.orderId,
+            courierName: trackingForm.courierName,
+            trackingNumber: trackingForm.trackingNumber,
+            estimatedDelivery: trackingForm.estimatedDelivery,
+          }),
+        });
+        if (!adminRes.ok && !warning) warning = " — admin notification failed";
+      } catch {
+        if (!warning) warning = " — admin notification failed";
+      }
 
-      showToast("✓ Tracking info added & email sent!");
+      showToast(warning ? `✓ Tracking info saved${warning}` : "✓ Tracking info added & email sent!", warning ? "error" : "success");
       setTrackingForm({
         orderId: "",
         courierName: "",
@@ -1011,7 +1020,9 @@ const CATEGORY_DEFAULTS = [
   { key: "Pendants", img: "https://rayfinesite-3.onrender.com/images/pendant-2.jpg", path: "/shop?cat=Pendants" },
   { key: "Rings", img: "https://rayfinesite-3.onrender.com/images/ring-cateo.jpg", path: "/shop?cat=Ring" },
   { key: "Bracelets", img: "https://rayfinesite-3.onrender.com/images/1000128686.jpg", path: "/shop?cat=Bracelet" },
-  { key: "Bangles", img: "https://rayfinesite-3.onrender.com/images/bangles.jpg", path: "/shop?cat=Bangle" },
+  // FIX: was "/shop?cat=Bangle" (singular) — CATEGORIES/DB value is "Bangles",
+  // so the tile link matched zero products. Now matches the real category value.
+  { key: "Bangles", img: "https://rayfinesite-3.onrender.com/images/bangles.jpg", path: "/shop?cat=Bangles" },
   { key: "Gemstone Charms", img: "https://rayfinesite-3.onrender.com/images/pendant-3.jpg", path: "/shop?cat=Gemstone Charm" },
   { key: "Nose Rings", img: "https://rayfinesite-3.onrender.com/images/nose-ring.jpg", path: "/shop?cat=Nose Ring" },
   { key: "Temple Accessories", img: "https://rayfinesite-3.onrender.com/images/temple.jpg", path: "/shop?cat=Temple Accessories" },
@@ -1244,12 +1255,19 @@ function CouponsPage({ showToast }) {
 // ── SKU IMPORT FROM CSV ────────────────────────
 // Matches existing products by name to a CSV's title+SKU columns, then
 // updates ONLY the sku field — no new products are created.
+function normalizeTitle(s) {
+  return (s || "").toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
+}
 function matchScore(a, b) {
-  a = (a || "").toLowerCase().trim();
-  b = (b || "").toLowerCase().trim();
-  if (!a || !b) return 0;
-  if (a === b) return 100;
-  if (a.includes(b) || b.includes(a)) return 80;
+  const na = normalizeTitle(a), nb = normalizeTitle(b);
+  if (!na || !nb) return 0;
+  if (na === nb) return 100;
+  const shorter = na.length <= nb.length ? na : nb;
+  const longer = na.length <= nb.length ? nb : na;
+  // Require the shorter title to make up a real chunk of the longer one —
+  // plain "includes" was matching on tiny generic substrings (e.g. "Ring")
+  // and mis-assigning SKUs to the wrong product.
+  if (longer.includes(shorter) && shorter.length / longer.length >= 0.6) return 80;
   return 0;
 }
 
@@ -1289,11 +1307,13 @@ function SkuImportPage({ products, setProducts, showToast }) {
   const applyAll = async () => {
     if (!matchedRows.length) { showToast("No matched rows to update", "error"); return; }
     setApplying(true);
-    let ok = 0, fail = 0;
-    for (const r of matchedRows) {
-      try { await supabaseQuery(`${SUPABASE_TABLE}?id=eq.${r.product.id}`, "PATCH", { sku: r.sku }); ok++; }
-      catch { fail++; }
-    }
+    // Run updates concurrently instead of one-by-one — much faster for large
+    // SKU batches, and Promise.allSettled means one failure doesn't block the rest.
+    const results = await Promise.allSettled(
+      matchedRows.map(r => supabaseQuery(`${SUPABASE_TABLE}?id=eq.${r.product.id}`, "PATCH", { sku: r.sku }))
+    );
+    const ok = results.filter(r => r.status === "fulfilled").length;
+    const fail = results.length - ok;
     setProducts(prev => prev.map(p => {
       const match = matchedRows.find(r => r.product.id === p.id);
       return match ? { ...p, sku: match.sku } : p;
@@ -1566,13 +1586,14 @@ export default function RFOAdmin() {
 
   const loadProducts = useCallback(() => {
     setLoading(true);
-    supabaseQuery(`${SUPABASE_TABLE}?select=*&order=id.desc`)
-      .then(data => {
-        const list = Array.isArray(data) ? data : [];
+    // Uses supabaseQueryAll so the admin panel doesn't silently truncate the
+    // catalog once it crosses PostgREST's default row cap (commonly 1000).
+    supabaseQueryAll(`${SUPABASE_TABLE}?select=*&order=id.desc`)
+      .then(list => {
         setProducts(list.map(r => {
-  const p = fromDbRow(r);
-  return { ...p, image: sanitizeImageUrl(p.image) };
-}));
+          const p = fromDbRow(r);
+          return { ...p, image: sanitizeImageUrl(p.image) };
+        }));
         setLoading(false);
       })
       .catch(() => {
@@ -1855,16 +1876,19 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
 
   const bulkDelete = async () => {
     if (!selected.size) { showToast("No products selected", "error"); return; }
-    let ok = 0, fail = 0;
-    for (const id of selected) {
-      try { await supabaseQuery(`${SUPABASE_TABLE}?id=eq.${id}`, "DELETE"); ok++; }
-      catch { fail++; }
+    const ids = [...selected];
+    // Single bulk DELETE via PostgREST's `in.()` filter instead of one
+    // request per row — much faster and avoids partial-failure ambiguity.
+    try {
+      await supabaseQuery(`${SUPABASE_TABLE}?id=in.(${ids.join(",")})`, "DELETE");
+      setProducts(prev => prev.filter(p => !selected.has(p.id)));
+      setSelected(new Set());
+      setConfirmDelete(false);
+      showToast(`${ids.length} product(s) deleted!`);
+    } catch (err) {
+      setConfirmDelete(false);
+      showToast("Delete failed: " + err.message, "error");
     }
-    setProducts(prev => prev.filter(p => !selected.has(p.id)));
-    setSelected(new Set());
-    setConfirmDelete(false);
-    if (fail) showToast(`${ok} deleted, ${fail} failed`, fail === selected.size ? "error" : "success");
-    else showToast(`${ok} product(s) deleted!`);
   };
 
   const saveStock = async (id, newStock) => {
@@ -1907,7 +1931,7 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
     }
   };
 
-  // ── NEW: one-click toggles for bestseller / trending ──
+  // ── one-click toggles for bestseller / trending ──
   const toggleFlag = async (id, field, dbField, currentVal) => {
     try {
       await supabaseQuery(`${SUPABASE_TABLE}?id=eq.${id}`, "PATCH", { [dbField]: !currentVal });
@@ -1918,7 +1942,7 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
     }
   };
 
-  // ── NEW: sale toggle — sets/clears original_price ──
+  // ── sale toggle — sets/clears original_price ──
   const toggleSale = async (p) => {
     const newOriginal = p.onSale ? null : (p.originalPrice || Math.round(p.price * 1.25));
     try {
@@ -1930,7 +1954,7 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
     }
   };
 
-  // ── NEW: inline category / occasion change, saved immediately ──
+  // ── inline category / occasion change, saved immediately ──
   const updateField = async (id, field, dbField, value) => {
     try {
       await supabaseQuery(`${SUPABASE_TABLE}?id=eq.${id}`, "PATCH", { [dbField]: value });
@@ -2046,7 +2070,7 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
                         <div style={{ fontFamily: "'Playfair Display',serif", fontSize: 14, color: "#2d2018" }}>{p.name}</div>
                         {p.material && <div style={{ fontSize: 11, color: "#c8b8a8", marginTop: 1 }}>{p.material}</div>}
                       </td>
-                      {/* ── NEW: inline editable SKU with copy-to-clipboard ── */}
+                      {/* inline editable SKU with copy-to-clipboard */}
                       <td style={{ padding: "10px 14px" }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                           <input
@@ -2064,7 +2088,7 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
                           ) : null}
                         </div>
                       </td>
-                      {/* ── NEW: inline category select ── */}
+                      {/* inline category select */}
                       <td style={{ padding: "10px 14px" }}>
                         <select value={p.category || ""} onChange={e => updateField(p.id, "category", "category", e.target.value)}
                           style={{ fontSize: 11, fontWeight: 600, padding: "5px 8px", borderRadius: 20, border: "1px solid #ede8e3", background: `${CAT_COLORS[p.category] || "#d4a574"}18`, color: CAT_COLORS[p.category] || "#d4a574", cursor: "pointer" }}>
@@ -2072,7 +2096,7 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
                           {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
                         </select>
                       </td>
-                      {/* ── NEW: inline occasion select ── */}
+                      {/* inline occasion select */}
                       <td style={{ padding: "10px 14px" }}>
                         <select value={p.occasion || ""} onChange={e => updateField(p.id, "occasion", "occasion", e.target.value)}
                           style={{ fontSize: 11, fontWeight: 600, padding: "5px 8px", borderRadius: 20, border: "1px solid #ede8e3", background: "#f5f0ea", color: "#5a4a3e", cursor: "pointer" }}>
@@ -2099,7 +2123,7 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
                           )}
                         </div>
                       </td>
-                      {/* ── NEW: Bestseller / Trending / Sale one-click toggles ── */}
+                      {/* Bestseller / Trending / Sale one-click toggles */}
                       <td style={{ padding: "10px 14px" }}>
                         <div style={{ display: "flex", gap: 4 }}>
                           <button onClick={() => toggleFlag(p.id, "isBestseller", "is_bestseller", p.isBestseller)}
@@ -2183,21 +2207,25 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
                   style={{ width: "100%", padding: "11px 13px", border: "1.5px solid #e8e0d8", borderRadius: 10, fontSize: 13, background: "#faf7f4", color: "#2d2018" }} />
               </div>
 
-              {/* NEW: Multi-image gallery manager — image field stores comma-separated URLs */}
+              {/* Multi-image gallery manager — FIXED: now reads/writes the
+                  real image1..image10 columns (via getGalleryUrls /
+                  gallerySlotsFromUrls) instead of comma-joining everything
+                  into the single `image` field, which used to get truncated
+                  back down to one URL by sanitizeImageUrl() on every reload. */}
               <div style={{ gridColumn: "span 2" }}>
                 <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 8 }}>
-                  Gallery Images ({(editForm.image || "").split(",").filter(Boolean).length})
+                  Gallery Images ({getGalleryUrls(editForm).length})
                 </label>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
-                  {(editForm.image || "").split(",").map(s => s.trim()).filter(Boolean).map((img, i) => (
+                  {getGalleryUrls(editForm).map((img, i) => (
                     <div key={i} style={{ position: "relative", width: 64, height: 64 }}>
                       <img src={img} alt="" style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 8, border: "1px solid #ede8e3" }}
                         onError={e => { e.target.src = "https://placehold.co/64x64"; }} />
                       <button
                         onClick={() => {
-                          const imgs = (editForm.image || "").split(",").map(s => s.trim()).filter(Boolean);
-                          imgs.splice(i, 1);
-                          setEditForm({ ...editForm, image: imgs.join(",") });
+                          const urls = getGalleryUrls(editForm);
+                          urls.splice(i, 1);
+                          setEditForm({ ...editForm, ...gallerySlotsFromUrls(urls) });
                         }}
                         style={{ position: "absolute", top: -6, right: -6, width: 20, height: 20, borderRadius: "50%", background: "#c44a4a", color: "#fff", border: "2px solid #fff", cursor: "pointer", fontSize: 11, lineHeight: "16px", padding: 0 }}
                       >✕</button>
@@ -2206,34 +2234,41 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
                       )}
                     </div>
                   ))}
-                  <label style={{ width: 64, height: 64, border: "2px dashed #e8e0d8", borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", fontSize: 20, color: "#c8b8a8", background: "#faf7f4" }}>
-                    ＋
-                    <input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      style={{ display: "none" }}
-                      onChange={e => {
-                        const files = Array.from(e.target.files || []);
-                        if (!files.length) return;
-                        const existing = (editForm.image || "").split(",").map(s => s.trim()).filter(Boolean);
-                        let pending = files.length;
-                        const newImgs = [];
-                        files.forEach(file => {
-                          if (file.size > 5 * 1024 * 1024) { pending--; return; }
-                          const reader = new FileReader();
-                          reader.onload = ev => {
-                            newImgs.push(ev.target.result);
-                            pending--;
-                            if (pending === 0) setEditForm(f => ({ ...f, image: [...existing, ...newImgs].join(",") }));
-                          };
-                          reader.readAsDataURL(file);
-                        });
-                      }}
-                    />
-                  </label>
+                  {getGalleryUrls(editForm).length < 10 && (
+                    <label style={{ width: 64, height: 64, border: "2px dashed #e8e0d8", borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", fontSize: 20, color: "#c8b8a8", background: "#faf7f4" }}>
+                      ＋
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        style={{ display: "none" }}
+                        onChange={e => {
+                          const files = Array.from(e.target.files || []);
+                          if (!files.length) return;
+                          const existing = getGalleryUrls(editForm);
+                          const remainingSlots = 10 - existing.length;
+                          const toRead = files.slice(0, Math.max(0, remainingSlots));
+                          if (!toRead.length) { showToast("Max 10 images reached", "error"); return; }
+                          let pending = toRead.length;
+                          const newImgs = [];
+                          toRead.forEach(file => {
+                            if (file.size > 5 * 1024 * 1024) { pending--; return; }
+                            const reader = new FileReader();
+                            reader.onload = ev => {
+                              newImgs.push(ev.target.result);
+                              pending--;
+                              if (pending === 0) {
+                                setEditForm(f => ({ ...f, ...gallerySlotsFromUrls([...getGalleryUrls(f), ...newImgs]) }));
+                              }
+                            };
+                            reader.readAsDataURL(file);
+                          });
+                        }}
+                      />
+                    </label>
+                  )}
                 </div>
-                <p style={{ fontSize: 10, color: "#c8b8a8" }}>First image is the main tile image. Add up to 6 for a full gallery.</p>
+                <p style={{ fontSize: 10, color: "#c8b8a8" }}>First image is the main tile image. Add up to 10 for a full gallery.</p>
               </div>
           
             </div>
@@ -2304,9 +2339,6 @@ function AddProductPage({ showToast, onSave }) {
   variants: form.variants
     ? form.variants.split(",").map(v => v.trim()).filter(Boolean)
     : [],
-
-  size: form.size || "",
-  color: form.color || "",
 
   variation1_type: form.variation1_type || "",
   variation1_name: form.variation1_name || "",
@@ -2444,28 +2476,41 @@ function BulkImportPage({ showToast, onImport }) {
   const [batches, setBatches] = useState([]);
   const [activeBatch, setActiveBatch] = useState(null);
 
-  function collectGalleryImages(raw, headers, fallbackKey) {
-    const imgHeaders = headers.filter(h => /^image\s*\d*$/i.test(h.trim()));
-    const ordered = imgHeaders.length
-      ? imgHeaders.sort((a, b) => {
+  // Collects up to 10 image URLs for a row, honoring the user's column
+  // mapping first (mapping.image, mapping.image2, ... from the "Edit
+  // Mapping" UI) and falling back to any "Image N"-shaped header found in
+  // the CSV. Returns an array of URLs — callers slot them into image1..10.
+  function collectGalleryUrls(raw, headers, mapping) {
+    const mappedHeaders = IMAGE_KEYS
+      .map(k => mapping[k])
+      .filter(Boolean);
+
+    const imgHeaders = mappedHeaders.length
+      ? mappedHeaders
+      : headers.filter(h => /^image\s*\d*$/i.test(h.trim())).sort((a, b) => {
           const na = parseInt(a.replace(/\D/g, ""), 10) || 0;
           const nb = parseInt(b.replace(/\D/g, ""), 10) || 0;
           return na - nb;
-        })
-      : (fallbackKey ? [fallbackKey] : []);
-    const urls = ordered
+        });
+
+    const urls = imgHeaders
       .map(h => (raw[h] || "").trim())
       .filter(Boolean)
       .flatMap(v => v.split(","))
       .map(v => v.trim().replace(/^http:\/\//i, "https://").split("?")[0])
       .filter(Boolean);
-    return [...new Set(urls)].slice(0, 10).join(",");
+    return [...new Set(urls)].slice(0, 10);
   }
 
   const SIZE_NAME_KEYWORDS = ["size", "diameter", "dimension", "length", "width", "strand", "inch", "centimetre", " cm"];
   const COLOR_NAME_KEYWORDS = ["colour", "color", "finish", "plating", "plated", "gemstone", "gem", "stone", "polish"];
 
   // Pull every VARIATION 1/2 NAME+VALUES pair out of the raw CSV row, regardless of name.
+  // NOTE: this is a separate, Etsy-specific auto-detect for the Size/Colour/
+  // Other-Options columns shown in the review table — it intentionally reads
+  // Etsy's fixed "VARIATION N NAME/VALUES" headers and is not meant to be
+  // remapped from the mapping UI (that UI only covers the raw passthrough
+  // variation1_type/name/values / variation2_type/name/values DB columns).
   function extractAllVariations(raw) {
     const found = [];
     for (const n of [1, 2]) {
@@ -2506,7 +2551,16 @@ function BulkImportPage({ showToast, onImport }) {
       const origRaw = parseFloat(get("originalPrice")) || 0;
       const originalPrice = origRaw ? (usdRate !== 1 ? Math.round(origRaw * usdRate) : Math.round(origRaw)) : null;
       const stockVal = parseInt(get("stock")) || 0;
-      const image = collectGalleryImages(raw, headers, mapping.image);
+
+      // FIX: previously this crammed every image URL into ONE comma-joined
+      // `image` field (which then got truncated back to a single URL by
+      // sanitizeImageUrl() on the very next product load) while separately
+      // — and inconsistently — reading raw["IMAGE2"]..raw["IMAGE10"] by
+      // hardcoded literal header name, ignoring the user's column mapping.
+      // Now: one gallery collector, respects mapping, and distributes URLs
+      // across the real image1..image10 columns.
+      const galleryUrls = collectGalleryUrls(raw, headers, mapping);
+      const gallerySlots = gallerySlotsFromUrls(galleryUrls);
 
       const { size: detSize, color: detColor, options: detOptions } = classifyVariations(raw);
       const size = detSize || (raw["Size"] || raw["SIZE"] || "").trim();
@@ -2532,16 +2586,7 @@ function BulkImportPage({ showToast, onImport }) {
   occasion: get("occasion") || detected.occasion || "",
   material: get("material"),
 
-  image,
-  image2: raw["IMAGE2"] || "",
-  image3: raw["IMAGE3"] || "",
-  image4: raw["IMAGE4"] || "",
-  image5: raw["IMAGE5"] || "",
-  image6: raw["IMAGE6"] || "",
-  image7: raw["IMAGE7"] || "",
-  image8: raw["IMAGE8"] || "",
-  image9: raw["IMAGE9"] || "",
-  image10: raw["IMAGE10"] || "",
+  ...gallerySlots,
 
   sku,
   tags,
@@ -2550,20 +2595,23 @@ function BulkImportPage({ showToast, onImport }) {
   color,
   options,
 
-  variation1_type: raw["VARIATION 1 TYPE"] || "",
-  variation1_name: raw["VARIATION 1 NAME"] || "",
-  variation1_values: raw["VARIATION 1 VALUES"] || "",
+  // FIX: now respect the user's "Edit Mapping" choices first, falling back
+  // to Etsy's default literal header names so existing Etsy-CSV imports
+  // still work unchanged.
+  variation1_type: get("variation1_type") || raw["VARIATION 1 TYPE"] || "",
+  variation1_name: get("variation1_name") || raw["VARIATION 1 NAME"] || "",
+  variation1_values: get("variation1_values") || raw["VARIATION 1 VALUES"] || "",
 
-  variation2_type: raw["VARIATION 2 TYPE"] || "",
-  variation2_name: raw["VARIATION 2 NAME"] || "",
-  variation2_values: raw["VARIATION 2 VALUES"] || "",
+  variation2_type: get("variation2_type") || raw["VARIATION 2 TYPE"] || "",
+  variation2_name: get("variation2_name") || raw["VARIATION 2 NAME"] || "",
+  variation2_values: get("variation2_values") || raw["VARIATION 2 VALUES"] || "",
 
-  who_made: raw["WHO MADE"] || "",
-  when_made: raw["WHEN MADE"] || "",
-  section: raw["SECTION"] || "",
-  state: raw["STATE"] || "",
-  taxonomy_id: raw["TAXONOMY ID"] || "",
-  video: raw["VIDEO"] || "",
+  who_made: get("who_made") || raw["WHO MADE"] || "",
+  when_made: get("when_made") || raw["WHEN MADE"] || "",
+  section: get("section") || raw["SECTION"] || "",
+  state: get("state") || raw["STATE"] || "",
+  taxonomy_id: get("taxonomy_id") || raw["TAXONOMY ID"] || "",
+  video: get("video") || raw["VIDEO"] || "",
 
   isBestseller: detected.isBestseller,
   isTrending: detected.isTrending,
@@ -2645,33 +2693,6 @@ const getReadyRows = (batch) =>
         ...toDbRow({
           ...row,
           variants,
-
-          tags: row.tags,
-
-          variation1_type: row.variation1_type,
-          variation1_name: row.variation1_name,
-          variation1_values: row.variation1_values,
-
-          variation2_type: row.variation2_type,
-          variation2_name: row.variation2_name,
-          variation2_values: row.variation2_values,
-
-          image2: row.image2,
-          image3: row.image3,
-          image4: row.image4,
-          image5: row.image5,
-          image6: row.image6,
-          image7: row.image7,
-          image8: row.image8,
-          image9: row.image9,
-          image10: row.image10,
-
-          who_made: row.who_made,
-          when_made: row.when_made,
-          section: row.section,
-          state: row.state,
-          taxonomy_id: row.taxonomy_id,
-          video: row.video,
         }),
 
         sku: row.sku || "",
@@ -2787,7 +2808,8 @@ function BatchEditor({ batch, onUpdateBatch, onUpdateRow, onRemoveRow }) {
             ))}
           </div>
           <p style={{ fontSize: 11, color: "#b8a898", marginTop: 10 }}>
-            Size and Colour are picked up automatically from Etsy's "VARIATION 1/2 NAME/VALUES" columns — no mapping needed.
+            These mappings are now fully respected for images, variations, section, state, who/when made and video — not just the basics.
+            Size and Colour shown below are picked up separately and automatically from Etsy's "VARIATION 1/2 NAME/VALUES" columns — no mapping needed for those.
             Any other variation type (Combo Set, Add On, Style, etc.) shows up in "Other Options" so nothing gets dropped. Edit per-row below if a value looks wrong.
           </p>
         </div>
