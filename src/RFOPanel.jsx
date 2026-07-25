@@ -24,7 +24,7 @@ const PRODUCT_COLUMNS = [
   "category",
   "in_stock",
   "stock",
-
+ "variant_stock",
   "variants",
 
   "variation1_type",
@@ -91,7 +91,7 @@ function toDbRow(p) {
 
     in_stock: p.inStock,
     stock: Math.max(0, p.stock || 0),
-
+ variant_stock: JSON.stringify(p.variantStock || {}),
     sku: p.sku || "",
 
     variants: Array.isArray(p.variants)
@@ -169,7 +169,7 @@ function fromDbRow(r) {
 
     inStock: r.in_stock && stockVal > 0,
     stock: stockVal,
-
+variantStock: parseVariantStock(r.variant_stock),
     isBestseller: !!r.is_bestseller,
     isTrending: !!r.is_trending,
     isNew: !!r.is_new,
@@ -253,7 +253,15 @@ function sanitizeImageUrl(url) {
 function formatINR(n) {
   return "₹" + Number(n || 0).toLocaleString("en-IN");
 }
-
+function parseVariantStock(v) {
+  if (!v) return {};
+  if (typeof v === "object") return v;
+  try { const parsed = JSON.parse(v); return parsed && typeof parsed === "object" ? parsed : {}; }
+  catch { return {}; }
+}
+function sumVariantStock(vs) {
+  return Object.values(vs || {}).reduce((s, n) => s + (Number(n) || 0), 0);
+}
 const CATEGORIES = ["Earring", "Necklace", "Anklet", "Gemstone Charm", "Bangles", "Bracelet", "Pendants", "Ring", "Nose Ring", "Temple Accessories"];
 const OCCASIONS = ["Festive", "Gifting", "Bridal", "Everyday", "Vacation", "Party", "Traditional","Deity"];
 
@@ -2243,6 +2251,83 @@ return (
                 />
               </div>
 
+
+              {(() => {
+                const sizes = (editForm.variation1_values || "").split(",").map(s => s.trim()).filter(Boolean);
+                const colours = (editForm.variation2_values || "").split(",").map(c => c.trim()).filter(Boolean);
+                if (!sizes.length && !colours.length) return null;
+                const rows = sizes.length ? sizes : ["Default"];
+                const cols = colours.length ? colours : ["Default"];
+                const vs = editForm.variantStock || {};
+
+                const setQty = (size, colour, val) => {
+                  const key = `${size}|${colour}`;
+                  const newVs = { ...vs, [key]: Math.max(0, parseInt(val) || 0) };
+                  const total = sumVariantStock(newVs);
+                  setEditForm(prev => ({ ...prev, variantStock: newVs, stock: total, inStock: total > 0 }));
+                };
+
+                return (
+                  <div style={{ gridColumn: "span 2" }}>
+                    <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 8 }}>
+                      Stock per Size × Colour
+                    </label>
+                    <div style={{ overflowX: "auto", border: "1px solid #ede8e3", borderRadius: 10 }}>
+                      <table style={{ borderCollapse: "collapse", fontSize: 12, width: "100%" }}>
+                        <thead>
+                          <tr style={{ background: "#faf7f4" }}>
+                            <th style={{ padding: "8px 10px", fontSize: 10, color: "#c8b8a8", textAlign: "left" }}>Size ↓ / Colour →</th>
+                            {cols.map(c => (
+                              <th key={c} style={{ padding: "8px 10px", fontSize: 11, color: "#5a4a3e", fontWeight: 700, whiteSpace: "nowrap" }}>{c}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {rows.map(size => (
+                            <tr key={size} style={{ borderTop: "1px solid #f5f0ea" }}>
+                              <td style={{ fontWeight: 700, fontSize: 12, color: "#b07a5a", padding: "6px 10px", whiteSpace: "nowrap" }}>{size}</td>
+                              {cols.map(colour => (
+                                <td key={colour} style={{ padding: "4px 6px" }}>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    value={vs[`${size}|${colour}`] ?? ""}
+                                    placeholder="0"
+                                    onChange={e => setQty(size, colour, e.target.value)}
+                                    style={{ width: 60, padding: "5px 7px", border: "1.5px solid #e8e0d8", borderRadius: 6, fontSize: 12, background: "#fff", color: "#2d2018" }}
+                                  />
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <p style={{ fontSize: 11, color: "#b07a5a", fontWeight: 600, marginTop: 6 }}>
+                      Total stock (auto-calculated): {sumVariantStock(vs)} pieces
+                    </p>
+                  </div>
+                );
+              })()}
+          
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+              
               {/* Multi-image gallery manager */}
               <div style={{ gridColumn: "span 2" }}>
                 <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 8 }}>
