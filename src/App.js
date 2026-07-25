@@ -185,42 +185,15 @@ function ProductRatingsProvider({ children }) {
   const [ratings, setRatings] = useState({});
   useEffect(() => {
     fetch("https://rayfinesite-3.onrender.com/api/reviews")
-function parseVariantGroups(raw, p = {}) {
-  let groups = [];
-
-  if (raw) {
-    const str = Array.isArray(raw) ? raw.join(" | ") : String(raw);
-    if (str.includes(":")) {
-      groups = str.split("|").map(s => s.trim()).filter(Boolean).map(group => {
-        const [name, valuesStr] = group.split(":");
-        if (!valuesStr) return null;
-        return { name: name.trim(), values: valuesStr.split(",").map(v => v.trim()).filter(Boolean) };
-      }).filter(Boolean);
-    } else {
-      const values = str.split(/[\/,]/).map(s => s.trim()).filter(Boolean);
-      if (values.length) groups = [{ name: "Option", values }];
-    }
-  }
-
-  // ── FALLBACK: "variants" text khaali/unparsed ho toh
-  // dedicated variation1 / variation2 columns se group banao ──
-  if (!groups.length) {
-    [[p.variation1_name, p.variation1_values], [p.variation2_name, p.variation2_values]]
-      .forEach(([name, valuesStr]) => {
-        if (name && valuesStr) {
-          const values = String(valuesStr).split(",").map(v => v.trim()).filter(Boolean);
-          if (values.length) groups.push({ name: name.trim(), values });
-        }
-      });
-  }
-
-  return groups;
-}
-
-
-     
- 
-.then(res => res.json())
+// ── PRODUCT RATINGS CONTEXT ──
+function ProductRatingsProvider({ children }) {
+  const [ratings, setRatings] = useState({});
+  useEffect(() => {
+    fetch("https://rayfinesite-3.onrender.com/api/reviews")
+      .then(res => {
+        if (!res.ok) throw new Error(`Reviews fetch failed: ${res.status}`);
+        return res.json();
+      })
       .then(data => {
         const list = Array.isArray(data?.data) ? data.data : [];
         const grouped = {};
@@ -235,15 +208,18 @@ function parseVariantGroups(raw, p = {}) {
         Object.entries(grouped).forEach(([k, v]) => { out[k] = { avg: v.sum / v.count, count: v.count }; });
         setRatings(out);
       })
-      .catch(() => {});
+      .catch(err => console.error("Ratings load failed:", err));
   }, []);
   return <ProductRatingsContext.Provider value={ratings}>{children}</ProductRatingsContext.Provider>;
 }
+
 function useProducts() { return useContext(ProductsContext); }
 const CartUIContext = createContext({ openCart: () => {} });
 function useCartUI() { return useContext(CartUIContext); }
 const RecentlyViewedContext = createContext({ viewed: [], addViewed: () => {} });
-   function useRecentlyViewed() { return useContext(RecentlyViewedContext); }
+function useRecentlyViewed() { return useContext(RecentlyViewedContext); }
+
+// ── PRODUCTS CONTEXT ──
 function ProductsProvider({ children }) {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -251,13 +227,19 @@ function ProductsProvider({ children }) {
   const fetchProducts = useCallback(() => {
     setLoading(true);
     fetch("https://rayfinesite-3.onrender.com/api/products")
-      .then(res => res.json())
+      .then(res => {
+        if (!res.ok) throw new Error(`Products fetch failed: ${res.status}`);
+        return res.json();
+      })
       .then(data => {
         const list = Array.isArray(data?.data) ? data.data : [];
         setProducts(list.map(normalizeProduct));
         setLoading(false);
       })
-      .catch(err => { console.error(err); setLoading(false); });
+      .catch(err => {
+        console.error("Products load failed:", err);
+        setLoading(false);
+      });
   }, []);
 
   useEffect(() => { fetchProducts(); }, [fetchProducts]);
