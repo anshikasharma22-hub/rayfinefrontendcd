@@ -1,37 +1,84 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
+// Same Supabase project already used by the admin panel's Coupons page —
+// any coupon you create there (FESTIVE20, DIWALI10, etc.) works here live.
+const SUPABASE_URL = "https://ajqqaeejotlghgilgajy.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFqcXFhZWVqb3RsZ2hnaWxnYWp5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjU2MTUsImV4cCI6MjA5NTY0MTYxNX0.fZ1MmCpMiQnwu7HsaK3zP4HXjxrLK6JseEZSUvIkreY";
+
+async function fetchCoupon(code) {
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/coupons?code=eq.${encodeURIComponent(code.trim().toUpperCase())}&active=eq.true&select=*`,
+    { headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` } }
+  );
+  if (!res.ok) throw new Error("lookup failed");
+  const data = await res.json();
+  return Array.isArray(data) && data[0] ? data[0] : null;
+}
+
 function CartDrawer({ cart, setCart, open, onClose }) {
   const navigate = useNavigate();
   const [coupon, setCoupon] = useState("");
   const [discount, setDiscount] = useState(0);
+  const [appliedCode, setAppliedCode] = useState("");
   const [couponMsg, setCouponMsg] = useState("");
-
-  const GIFT_WRAP_PRICE = 99;
+  const [checking, setChecking] = useState(false);
+  const [removingId, setRemovingId] = useState(null);
 
   const total = cart.reduce((s, i) => s + i.price * i.quantity, 0);
+  const itemCount = cart.reduce((s, i) => s + i.quantity, 0);
 
   const updateQty = (itemId, delta) => {
     setCart((prev) =>
       prev
         .map((p) =>
-          (p._id || p.id) === itemId
-            ? { ...p, quantity: p.quantity + delta }
-            : p
+          (p._id || p.id) === itemId ? { ...p, quantity: p.quantity + delta } : p
         )
         .filter((p) => p.quantity > 0)
     );
   };
 
-  const applyCoupon = () => {
-    if (coupon.toUpperCase() === "GIFT15") {
-      const d = Math.round(total * 0.15);
-      setDiscount(d);
-      setCouponMsg(`Coupon applied! You saved ₹${d}`);
-    } else {
+  const removeItem = (itemId) => {
+    setRemovingId(itemId);
+    setTimeout(() => {
+      setCart((prev) => prev.filter((p) => (p._id || p.id) !== itemId));
+      setRemovingId(null);
+    }, 220);
+  };
+
+  const applyCoupon = async () => {
+    if (!coupon.trim() || checking) return;
+    setChecking(true);
+    setCouponMsg("");
+    try {
+      const found = await fetchCoupon(coupon);
+      if (!found) {
+        setDiscount(0);
+        setAppliedCode("");
+        setCouponMsg("Invalid or expired coupon");
+      } else {
+        const d =
+          found.discount_type === "percent"
+            ? Math.round(total * (Number(found.discount_value) / 100))
+            : Math.min(Number(found.discount_value), total);
+        setDiscount(d);
+        setAppliedCode(found.code);
+        setCouponMsg("");
+      }
+    } catch {
       setDiscount(0);
-      setCouponMsg("Invalid coupon");
+      setAppliedCode("");
+      setCouponMsg("Could not verify coupon — try again");
+    } finally {
+      setChecking(false);
     }
+  };
+
+  const removeCoupon = () => {
+    setDiscount(0);
+    setAppliedCode("");
+    setCoupon("");
+    setCouponMsg("");
   };
 
   const proceedToCheckout = () => {
@@ -43,78 +90,96 @@ function CartDrawer({ cart, setCart, open, onClose }) {
     <>
       <div className={`cart-overlay ${open ? "show" : ""}`} onClick={onClose} />
 
-      <div className={`cart-drawer ${open ? "open" : ""}`}>
-        <div className="cart-header">
-          <h3>Your Cart ({cart.length})</h3>
+      <div className={`cart-drawer cart-drawer-v2 ${open ? "open" : ""}`}>
+        <div className="cart-header cart-header-v2">
+          <div>
+            <h3 style={{ margin: 0 }}>Your Cart</h3>
+            <span className="cart-header-count">
+              {itemCount} item{itemCount !== 1 ? "s" : ""}
+            </span>
+          </div>
           <button className="cart-close" onClick={onClose}>✕</button>
         </div>
 
-        <div style={{ flex: 1 }}>
+        <div style={{ flex: 1, overflowY: "auto" }}>
           {cart.length === 0 ? (
-            <div className="cart-empty">
-              <h3>Your cart is empty</h3>
-              <Link to="/shop" onClick={onClose}>Shop Now</Link>
+            <div className="cart-empty" style={{ padding: "60px 24px", textAlign: "center" }}>
+              <div style={{ fontSize: 46, marginBottom: 14, opacity: 0.6 }}>🛍️</div>
+              <h3 style={{ fontFamily: "Cormorant Garamond, serif", fontWeight: 500, marginBottom: 8 }}>
+                Your cart is empty
+              </h3>
+              <p style={{ fontSize: 13, color: "var(--text-muted)", marginBottom: 20 }}>
+                Looks like you haven't added anything yet.
+              </p>
+              <Link to="/shop" onClick={onClose} className="btn-primary" style={{ display: "inline-block" }}>
+                Shop Now
+              </Link>
             </div>
           ) : (
             <>
-              {cart.map((item) => (
-                <div
-                  className="cart-item"
-                  key={(item._id || item.id) + (item.selectedVariant || "")}
-                >
-                  <img src={item.image} alt={item.name} width={70} />
-                  <div className="cart-item-info">
-                    <p className="cart-item-name">{item.name}</p>
-                    <p className="cart-item-price">₹{item.price}</p>
-                    {item.selectedVariant && (
-                      <p style={{ fontSize: "11px", color: "var(--text-light)", marginTop: 4 }}>
-                        {item.selectedVariant}
-                      </p>
-                    )}
-                    <div className="qty-controls">
-                      <button onClick={() => updateQty(item._id || item.id, -1)}>−</button>
-                      <span>{item.quantity}</span>
-                      <button onClick={() => updateQty(item._id || item.id, 1)}>+</button>
+              <div style={{ padding: "6px 16px" }}>
+                {cart.map((item) => {
+                  const id = item._id || item.id;
+                  return (
+                    <div
+                      className="cart-item cart-item-v2"
+                      key={id + (item.selectedVariant || "")}
+                      style={{
+                        opacity: removingId === id ? 0 : 1,
+                        transform: removingId === id ? "translateX(24px)" : "translateX(0)",
+                      }}
+                    >
+                      <div className="cart-item-img-wrap">
+                        <img src={item.image} alt={item.name} />
+                      </div>
+                      <div className="cart-item-info">
+                        <p className="cart-item-name">{item.name}</p>
+                        {item.selectedVariant && (
+                          <span className="cart-item-variant">{item.selectedVariant}</span>
+                        )}
+                        <p className="cart-item-price">₹{(item.price * item.quantity).toLocaleString()}</p>
+                        <div className="qty-controls qty-controls-v2">
+                          <button onClick={() => updateQty(id, -1)}>−</button>
+                          <span>{item.quantity}</span>
+                          <button onClick={() => updateQty(id, 1)}>+</button>
+                        </div>
+                      </div>
+                      <button
+                        className="cart-item-remove cart-item-remove-v2"
+                        onClick={() => removeItem(id)}
+                        title="Remove"
+                      >
+                        🗑
+                      </button>
                     </div>
-                  </div>
-                  <button
-                    className="cart-item-remove"
-                    onClick={() => updateQty(item._id || item.id, -item.quantity)}
-                  >
-                    🗑
-                  </button>
-                </div>
-              ))}
+                  );
+                })}
+              </div>
 
               {/* Coupon */}
-              <div style={{ padding: "14px 20px", borderTop: "1px solid var(--border-light)" }}>
-                <p style={{ fontSize: "10px", fontWeight: 700, letterSpacing: "1.5px", textTransform: "uppercase", color: "var(--text-muted)", marginBottom: 8 }}>
-                  Have a Coupon?
-                </p>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <input
-                    placeholder="GIFT15"
-                    value={coupon}
-                    onChange={(e) => { setCoupon(e.target.value); setCouponMsg(""); }}
-                    style={{
-                      flex: 1, padding: "8px 12px", fontSize: "12px", border: "1px solid var(--border)", borderRadius: "3px",
-                      outline: "none", fontFamily: "inherit", background: "#fff",
-                    }}
-                  />
-                  <button
-                    onClick={applyCoupon}
-                    style={{
-                      padding: "8px 14px", background: "var(--primary)", color: "#fff", border: "none",
-                      borderRadius: "3px", fontSize: "10px", fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap",
-                    }}
-                  >
-                    Apply
-                  </button>
-                </div>
-                {couponMsg && (
-                  <p style={{ fontSize: "11px", marginTop: 6, color: discount > 0 ? "#27ae60" : "#c0392b", fontWeight: 600 }}>
-                    {couponMsg}
-                  </p>
+              <div className="cart-coupon-v2">
+                <p className="cart-coupon-label">Have a coupon?</p>
+                {appliedCode ? (
+                  <div className="cart-coupon-applied">
+                    <span>🏷 <strong>{appliedCode}</strong> applied · saved ₹{discount.toLocaleString()}</span>
+                    <button onClick={removeCoupon}>Remove</button>
+                  </div>
+                ) : (
+                  <>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <input
+                        placeholder="Enter coupon code"
+                        value={coupon}
+                        onChange={(e) => { setCoupon(e.target.value); setCouponMsg(""); }}
+                        onKeyDown={(e) => e.key === "Enter" && applyCoupon()}
+                        className="cart-coupon-input"
+                      />
+                      <button onClick={applyCoupon} disabled={checking} className="cart-coupon-btn">
+                        {checking ? "…" : "Apply"}
+                      </button>
+                    </div>
+                    {couponMsg && <p className="cart-coupon-msg">{couponMsg}</p>}
+                  </>
                 )}
               </div>
             </>
@@ -122,20 +187,59 @@ function CartDrawer({ cart, setCart, open, onClose }) {
         </div>
 
         {cart.length > 0 && (
-          <div className="cart-footer">
+          <div className="cart-footer cart-footer-v2">
             <div className="cart-savings">
-              Subtotal: ₹{total.toLocaleString()} {discount > 0 && `• Save: ₹${discount}`}
+              <span>Subtotal</span>
+              <span>₹{total.toLocaleString()}</span>
             </div>
-            <div className="cart-total">
+            {discount > 0 && (
+              <div className="cart-savings" style={{ color: "#27ae60", fontWeight: 700 }}>
+                <span>Discount</span>
+                <span>−₹{discount.toLocaleString()}</span>
+              </div>
+            )}
+            <div className="cart-total cart-total-v2">
               <span>Total</span>
               <strong>₹{(total - discount).toLocaleString()}</strong>
             </div>
-            <button className="btn-checkout" onClick={proceedToCheckout}>
+            <button className="btn-checkout btn-checkout-v2" onClick={proceedToCheckout}>
               Proceed to Checkout →
             </button>
           </div>
         )}
       </div>
+
+      <style>{`
+        .cart-drawer-v2 { display:flex; flex-direction:column; }
+        .cart-header-v2 { display:flex; justify-content:space-between; align-items:center; padding:18px 20px; border-bottom:1px solid var(--border-light); }
+        .cart-header-count { font-size:11px; color:var(--text-muted); font-weight:600; letter-spacing:0.5px; }
+        .cart-item-v2 { display:flex; gap:12px; padding:14px 4px; border-bottom:1px solid var(--border-light); align-items:flex-start; transition: opacity .2s ease, transform .2s ease; }
+        .cart-item-img-wrap { width:68px; height:68px; border-radius:10px; overflow:hidden; flex-shrink:0; background:var(--cream); box-shadow:0 2px 8px rgba(44,36,24,0.08); }
+        .cart-item-img-wrap img { width:100%; height:100%; object-fit:cover; }
+        .cart-item-name { font-size:13px; font-weight:700; color:var(--text); margin-bottom:2px; }
+        .cart-item-variant { font-size:10px; color:var(--text-muted); background:var(--cream); padding:2px 8px; border-radius:10px; display:inline-block; margin-bottom:4px; }
+        .cart-item-price { font-size:13px; font-weight:700; color:var(--primary); margin:4px 0 8px; }
+        .qty-controls-v2 { display:inline-flex; align-items:center; border:1.5px solid var(--border); border-radius:20px; overflow:hidden; }
+        .qty-controls-v2 button { width:26px; height:26px; border:none; background:#fff; cursor:pointer; font-size:14px; color:var(--text); }
+        .qty-controls-v2 button:hover { background:var(--cream); }
+        .qty-controls-v2 span { width:28px; text-align:center; font-size:12px; font-weight:700; }
+        .cart-item-remove-v2 { background:none; border:none; cursor:pointer; font-size:14px; color:var(--text-light); padding:6px; border-radius:6px; transition:all .15s; }
+        .cart-item-remove-v2:hover { color:#c0392b; background:#fde8e8; }
+        .cart-coupon-v2 { padding:16px 20px; border-top:1px dashed var(--border-light); }
+        .cart-coupon-label { font-size:10px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; color:var(--text-muted); margin-bottom:8px; }
+        .cart-coupon-input { flex:1; padding:10px 12px; font-size:12px; border:1.5px solid var(--border); border-radius:8px; outline:none; font-family:inherit; background:#fff; text-transform:uppercase; }
+        .cart-coupon-input:focus { border-color:var(--primary); }
+        .cart-coupon-btn { padding:10px 16px; background:var(--primary); color:#fff; border:none; border-radius:8px; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap; }
+        .cart-coupon-btn:disabled { opacity:.6; cursor:not-allowed; }
+        .cart-coupon-msg { font-size:11px; margin-top:6px; color:#c0392b; font-weight:600; }
+        .cart-coupon-applied { display:flex; justify-content:space-between; align-items:center; gap:8px; background:#eafaf0; border:1px solid #cdeedb; padding:10px 14px; border-radius:8px; font-size:12px; color:#1e7a45; }
+        .cart-coupon-applied button { background:none; border:none; color:#c0392b; font-size:11px; font-weight:700; cursor:pointer; }
+        .cart-footer-v2 { padding:18px 20px 20px; border-top:1px solid var(--border-light); background:linear-gradient(180deg, #fff, var(--cream)); }
+        .cart-savings { display:flex; justify-content:space-between; font-size:12px; color:var(--text-muted); margin-bottom:6px; }
+        .cart-total-v2 { display:flex; justify-content:space-between; align-items:center; margin:10px 0 16px; padding-top:10px; border-top:1px solid var(--border-light); }
+        .cart-total-v2 strong { font-family:"Cormorant Garamond", serif; font-size:26px; color:var(--primary); }
+        .btn-checkout-v2 { width:100%; }
+      `}</style>
     </>
   );
 }
