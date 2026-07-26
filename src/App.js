@@ -1700,8 +1700,13 @@ function QuickViewModal({ product, onClose, cart, setCart, wishlist, setWishlist
     ? Math.round((1 - product.price / product.originalPrice) * 100)
     : null;
  
-  const addToCart = () => {
+ const addToCart = () => {
     if (!product.inStock) return;
+    const currentQty = inCart ? inCart.quantity : 0;
+    if (product.stock > 0 && currentQty >= product.stock) {
+      showToast(`Only ${product.stock} in stock — max reached`, "error");
+      return;
+    }
     if (inCart) {
       setCart(cart.map(c => c.id === product.id ? { ...c, quantity: c.quantity + 1 } : c));
     } else {
@@ -1779,9 +1784,14 @@ function ProductCard({ product, cart, setCart, wishlist, setWishlist }) {
     ? Math.round((1 - product.price / product.originalPrice) * 100)
     : null;
 
-  const addToCart = (e) => {
+const addToCart = (e) => {
     e.stopPropagation();
     if (!product.inStock) return;
+    const currentQty = inCart ? inCart.quantity : 0;
+    if (product.stock > 0 && currentQty >= product.stock) {
+      showToast(`Only ${product.stock} in stock — max reached`, "error");
+      return;
+    }
     if (inCart) {
       setCart(cart.map(c => c.id === product.id ? { ...c, quantity: c.quantity + 1 } : c));
     } else {
@@ -2800,8 +2810,14 @@ function ProductPage({ cart, setCart, wishlist, setWishlist }) {
   if (product.isNew) badges.push({ label: "New", bg: "#2c7a4b" });
   if (discountPct) badges.push({ label: `${discountPct}% OFF`, bg: "var(--primary)" });
 
-  const addToCart = () => {
+const addToCart = (e) => {
+    e.stopPropagation();
     if (!product.inStock) return;
+    const currentQty = inCart ? inCart.quantity : 0;
+    if (product.stock > 0 && currentQty >= product.stock) {
+      showToast(`Only ${product.stock} in stock — max reached`, "error");
+      return;
+    }
     if (inCart) {
       setCart(cart.map(c => c.id === product.id ? { ...c, quantity: c.quantity + 1 } : c));
     } else {
