@@ -24,10 +24,17 @@ function useBodyLock(isLocked) {
 function LazyImage({ src, alt, style = {}, eager = false, ...props }) {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
- const safeSrc = sanitizeImageUrl(src) || '';
+  const safeSrc = sanitizeImageUrl(src) || '';
   const fallback = 'https://placehold.co/400x400/EDE5D8/8A7968?text=✦';
+
+  useEffect(() => {
+    setLoaded(false);
+    setError(false);
+  }, [src]);
+
   return (
     <img
+      key={src}
       src={error ? fallback : safeSrc}
       alt={alt}
       loading={eager ? 'eager' : 'lazy'}
