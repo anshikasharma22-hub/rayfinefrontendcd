@@ -121,7 +121,7 @@ function CartDrawer({ cart, setCart, open, onClose }) {
             </div>
           ) : (
             <>
-              <div style={{ padding: "6px 16px" }}>
+             <div style={{ padding: "6px 16px" }}>
                 {cart.map((item) => {
                   const id = item._id || item.id;
                   return (
@@ -142,7 +142,7 @@ function CartDrawer({ cart, setCart, open, onClose }) {
                           <span className="cart-item-variant">{item.selectedVariant}</span>
                         )}
                         <p className="cart-item-price">₹{(item.price * item.quantity).toLocaleString()}</p>
-                       <div className="qty-controls qty-controls-v2">
+                        <div className="qty-controls qty-controls-v2">
                           <button onClick={() => updateQty(id, -1)}>−</button>
                           <span>{item.quantity}</span>
                           <button
@@ -157,6 +157,18 @@ function CartDrawer({ cart, setCart, open, onClose }) {
                             Only {item.stock} in stock
                           </p>
                         )}
+                      </div>
+                      <button
+                        className="cart-item-remove cart-item-remove-v2"
+                        onClick={() => removeItem(id)}
+                        title="Remove"
+                      >
+                        🗑
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
 
               {/* Coupon */}
               <div className="cart-coupon-v2">
