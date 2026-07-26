@@ -3,12 +3,17 @@
   "name": "Ray Fine Ornates | Handcrafted Jewellery",
   "icons": [
     {
-      "src": "images/unnamed.jpg",
-      "type": "image/jpeg",
-      "sizes": "192x192 512x512"
+      "src": "https://rayfinesite-3.onrender.com/images/unnamed.jpg",
+      "sizes": "192x192",
+      "type": "image/jpeg"
+    },
+    {
+      "src": "https://rayfinesite-3.onrender.com/images/unnamed.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
     }
   ],
-  "start_url": ".",
+  "start_url": "/",
   "display": "standalone",
   "theme_color": "#2C2418",
   "background_color": "#ffffff"
