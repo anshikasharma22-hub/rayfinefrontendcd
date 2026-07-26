@@ -100,7 +100,7 @@ const CATEGORIES = [
   { name: "Pendants",        img: "https://rayfinesite-3.onrender.com/images/pendant-2.jpg",  path: "/shop?cat=Pendants" },
   { name: "Rings",           img: "https://rayfinesite-3.onrender.com/images/ring-cateo.jpg", path: "/shop?cat=Ring" },
   { name: "Bracelet",        img: "https://rayfinesite-3.onrender.com/images/1000128686.jpg", path: "/shop?cat=Bracelet" },
-  { name: "Bangles",         img: "https://rayfinesite-3.onrender.com/images/bangles.jpg",    path: "/shop?cat=Bangle" },
+  { name: "Bangles",         img: "https://rayfinesite-3.onrender.com/images/bangles.jpg",    path: "/shop?cat=Bangles" },
   { name: "Gemstone Charms", img: "https://rayfinesite-3.onrender.com/images/pendant-3.jpg", path: "/shop?cat=Gemstone Charm" },
  
   { name: "Temple Accessories", img: "https://rayfinesite-3.onrender.com/images/temple accessories.jpg",    path: "/shop?cat=Temple Accessories" },
@@ -2692,8 +2692,20 @@ function CustomerAccount({ userAuth }) {
 // ─────────────────────────────────────────────
 // PRODUCT GALLERY HELPER
 // ─────────────────────────────────────────────
-function ProductGallery({ image }) {
-  const images = (image || "").split(",").map(s => s.trim()).filter(Boolean);
+const GALLERY_IMAGE_KEYS = ["image", "image2", "image3", "image4", "image5", "image6", "image7", "image8", "image9", "image10"];
+
+function getProductGalleryUrls(product) {
+  const fromSlots = GALLERY_IMAGE_KEYS
+    .map(k => (product?.[k] || "").trim())
+    .filter(Boolean);
+  if (fromSlots.length) return fromSlots;
+
+  // Legacy fallback: old rows that stored multiple URLs comma-joined in `image`
+  return (product?.image || "").split(",").map(s => s.trim()).filter(Boolean);
+}
+
+function ProductGallery({ product }) {
+  const images = getProductGalleryUrls(product);
   const [active, setActive] = useState(0);
   if (images.length === 0) images.push("");
 
@@ -2722,6 +2734,7 @@ function ProductGallery({ image }) {
     </div>
   );
 }
+
 
 // ─────────────────────────────────────────────
 // RELATED PRODUCTS HELPER
