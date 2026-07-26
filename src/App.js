@@ -2692,31 +2692,38 @@ function CustomerAccount({ userAuth }) {
 // ─────────────────────────────────────────────
 // PRODUCT GALLERY HELPER
 // ─────────────────────────────────────────────
-const GALLERY_IMAGE_KEYS = ["image", "image2", "image3", "image4", "image5", "image6", "image7", "image8", "image9", "image10"];
-
 function getProductGalleryUrls(product) {
+  if (!product) return [];
+
   const fromSlots = GALLERY_IMAGE_KEYS
     .map(k => (product?.[k] || "").trim())
     .filter(Boolean);
+
   if (fromSlots.length) return fromSlots;
 
-  // Legacy fallback: old rows that stored multiple URLs comma-joined in `image`
-  return (product?.image || "").split(",").map(s => s.trim()).filter(Boolean);
+  // Fallback 1: comma-joined legacy field
+  const legacy = (product?.image || "").split(",").map(s => s.trim()).filter(Boolean);
+  if (legacy.length) return legacy;
+
+  // Fallback 2: guaranteed — agar upar dono khaali hain, toh bhi
+  // product.image ko as-is use karo (chahe khaali string hi kyun na ho)
+  return product?.image ? [product.image] : [];
 }
 
 function ProductGallery({ product }) {
   const images = getProductGalleryUrls(product);
   const [active, setActive] = useState(0);
-  if (images.length === 0) images.push("");
+
+  const displayImages = images.length ? images : [""];
 
   return (
     <div>
       <div style={{ position: "relative", borderRadius: 12, overflow: "hidden", aspectRatio: "1/1" }}>
-        <LazyImage src={images[active]} alt="" eager style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        <LazyImage src={displayImages[active]} alt="" eager style={{ width: "100%", height: "100%", objectFit: "cover" }} />
       </div>
-      {images.length > 1 && (
+      {displayImages.length > 1 && (
         <div style={{ display: "flex", gap: 8, marginTop: 10, overflowX: "auto" }}>
-          {images.map((img, i) => (
+          {displayImages.map((img, i) => (
             <button
               key={i}
               onClick={() => setActive(i)}
@@ -2734,7 +2741,6 @@ function ProductGallery({ product }) {
     </div>
   );
 }
-
 
 // ─────────────────────────────────────────────
 // RELATED PRODUCTS HELPER
@@ -2886,7 +2892,7 @@ const addToCart = (e) => {
           )}
           {/* NOTE: gallery still needs to expand from single image to 6+ images
               per product per audit Fix #9 — that's a content/data task, not a template one. */}
-          <ProductGallery image={product.image} images={product.images} />
+          <ProductGallery product={product} />
         </div>
 
         <div style={{ display: "flex", flexDirection: "column" }}>
