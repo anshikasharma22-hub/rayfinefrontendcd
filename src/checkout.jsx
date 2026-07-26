@@ -3,10 +3,61 @@ import { useNavigate, Link } from "react-router-dom";
 import { useCurrency } from "./App";
 
 const API_BASE = process.env.REACT_APP_API_URL || "https://rayfinesite-3.onrender.com";
+
+// Same Supabase project used everywhere else in the app.
+const SUPABASE_URL = "https://ajqqaeejotlghgilgajy.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFqcXFhZWVqb3RsZ2hnaWxnYWp5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjU2MTUsImV4cCI6MjA5NTY0MTYxNX0.fZ1MmCpMiQnwu7HsaK3zP4HXjxrLK6JseEZSUvIkreY";
+
+// Checks the LATEST stock straight from Supabase (not the possibly-stale
+// numbers already sitting in the cart) — catches the case where stock
+// changed since the item was added to cart (another customer bought it,
+// or admin changed it).
+async function fetchLatestStock(ids) {
+  if (!ids.length) return {};
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/rayfinedatabase?id=in.(${ids.join(",")})&select=id,stock,in_stock`,
+    { headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` } }
+  );
+  if (!res.ok) throw new Error("stock check failed");
+  const rows = await res.json();
+  const map = {};
+  (Array.isArray(rows) ? rows : []).forEach(r => { map[r.id] = r; });
+  return map;
+}
+
+// Decrements stock in Supabase for each cart item after a successful order.
+// Best-effort — if one item's update fails it doesn't block order confirmation,
+// but it's worth checking admin stock manually after a spike in orders.
+// NOTE: this runs client-side after payment verification. For airtight
+// concurrency safety (two customers buying the last piece at the same
+// second), this decrement should ideally happen atomically on the backend
+// inside /api/verify-payment instead — flagging as a good next step.
+async function decrementStockAfterOrder(cartItems) {
+  await Promise.allSettled(
+    cartItems.map(async (item) => {
+      const id = item._id || item.id;
+      const latest = await fetchLatestStock([id]);
+      const row = latest[id];
+      if (!row) return;
+      const newStock = Math.max(0, (row.stock || 0) - item.quantity);
+      await fetch(`${SUPABASE_URL}/rest/v1/rayfinedatabase?id=eq.${id}`, {
+        method: "PATCH",
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+          "Content-Type": "application/json",
+          Prefer: "return=minimal",
+        },
+        body: JSON.stringify({ stock: newStock, in_stock: newStock > 0 }),
+      });
+    })
+  );
+}
+
 function loadRazorpayScript() {
   return new Promise((resolve) => {
     if (window.Razorpay) return resolve(true);
-    
+
     // Check if script tag is already injected but loading
     const existingScript = document.getElementById("razorpay-checkout-script");
     if (existingScript) {
@@ -116,6 +167,29 @@ function Checkout({ cart, setCart }) {
     setLoading(true);
 
     try {
+      // 0. Final stock check against live DB — catches stock that changed
+      // since items were added to cart (sold out, or admin edited it).
+      const ids = cart.map(i => i._id || i.id);
+      let latestStock;
+      try {
+        latestStock = await fetchLatestStock(ids);
+      } catch {
+        setLoading(false);
+        setPaymentError("Could not verify stock. Please try again.");
+        return;
+      }
+      const shortItem = cart.find(item => {
+        const id = item._id || item.id;
+        const row = latestStock[id];
+        if (!row) return false;
+        return !row.in_stock || row.stock < item.quantity;
+      });
+      if (shortItem) {
+        setLoading(false);
+        setPaymentError(`Sorry, "${shortItem.name}" no longer has enough stock. Please update your cart.`);
+        return;
+      }
+
       // 1. Load Razorpay checkout script
       const scriptLoaded = await loadRazorpayScript();
       if (!scriptLoaded) {
@@ -125,16 +199,15 @@ function Checkout({ cart, setCart }) {
       }
 
       // 2. Create order on backend (amount always sent in INR rupees, backend converts to paise)
-     // 2. Create order on backend 
-const orderRes = await fetch(`${API_BASE}/api/create-order`, {
-  method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ 
-    amount: total, 
-    currencyCode: currency?.code || "INR", // Tells backend exactly how to evaluate the incoming number
-    cartItems: cart.map(i => ({ id: i._id || i.id, qty: i.quantity })) // Good practice for backend verification validation
-  }),
-});
+      const orderRes = await fetch(`${API_BASE}/api/create-order`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount: total,
+          currencyCode: currency?.code || "INR", // Tells backend exactly how to evaluate the incoming number
+          cartItems: cart.map(i => ({ id: i._id || i.id, qty: i.quantity })) // Good practice for backend verification validation
+        }),
+      });
 
       if (!orderRes.ok) {
         setLoading(false);
@@ -195,6 +268,10 @@ const orderRes = await fetch(`${API_BASE}/api/create-order`, {
             setLoading(false);
 
             if (verifyData.success) {
+              // 5. Payment confirmed — decrement stock, then finalize.
+              // Best-effort: doesn't block order confirmation if it fails,
+              // since the customer already has a paid order either way.
+              decrementStockAfterOrder(cart).catch(() => {});
               finalizeOrder();
             } else {
               setPaymentError(verifyData.error || "Payment verification failed. Please contact support.");
@@ -584,5 +661,3 @@ const orderRes = await fetch(`${API_BASE}/api/create-order`, {
 }
 
 export default Checkout;
-
-      
