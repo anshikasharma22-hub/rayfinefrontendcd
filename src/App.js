@@ -2692,6 +2692,7 @@ function CustomerAccount({ userAuth }) {
 // ─────────────────────────────────────────────
 // PRODUCT GALLERY HELPER
 // ─────────────────────────────────────────────
+  const GALLERY_IMAGE_KEYS = ["image", "image2", "image3", "image4", "image5", "image6", "image7", "image8", "image9", "image10"];
 function getProductGalleryUrls(product) {
   if (!product) return [];
 
