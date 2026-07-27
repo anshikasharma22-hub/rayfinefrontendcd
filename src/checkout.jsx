@@ -101,7 +101,13 @@ function Checkout({ cart, setCart }) {
   const [fieldErrors, setFieldErrors] = useState({});
 
   const GIFT_WRAP_PRICE = 99;
+const couponDiscount = appliedCoupon
+    ? appliedCoupon.discount_type === "percent"
+      ? Math.round(subtotal * (Number(appliedCoupon.discount_value) / 100))
+      : Math.min(Number(appliedCoupon.discount_value), subtotal)
+    : 0;
 
+  const total = subtotal + giftCost - couponDiscount; 
   const formatPrice = (inr) => {
     if (!currency) return `₹${inr.toLocaleString()}`;
     const val = inr * currency.rate;
@@ -152,6 +158,7 @@ function Checkout({ cart, setCart }) {
   setOrderPlaced(true);
   setTimeout(() => {
     setCart([]);
+     setAppliedCoupon(null);
     navigate("/");
     alert(`Order placed! Order ID: ${orderId}\n\nYou'll receive confirmation on ${customer.phone}`);
   }, 2000);
@@ -207,7 +214,9 @@ orderIdRef.current = `RFO-${Date.now()}-${Math.random().toString(36).slice(2, 6)
     amount: total,
     currencyCode: currency?.code || "INR",
     cartItems: cart.map(i => ({ id: i._id || i.id, qty: i.quantity })),
-    clientOrderId: orderIdRef.current,   
+    clientOrderId: orderIdRef.current, 
+    couponCode: appliedCoupon?.code || null,      
+    couponDiscount: couponDiscount || 0, 
     customer: {                          
       name: customer.name,
       phone: customer.phone,
