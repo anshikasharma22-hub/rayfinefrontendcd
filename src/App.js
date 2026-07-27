@@ -3143,9 +3143,8 @@ function AppInner() {
               </div>
             )}
 
-            {!isAdminPage && <CartDrawer cart={cart} setCart={setCart} open={cartOpen} onClose={() => setCartOpen(false)} appliedCoupon={appliedCoupon}
-    setAppliedCoupon={setAppliedCoupon} />
-)}
+         {!isAdminPage && <CartDrawer cart={cart} setCart={setCart} open={cartOpen} onClose={() => setCartOpen(false)} appliedCoupon={appliedCoupon}
+    setAppliedCoupon={setAppliedCoupon} />}
           <Routes>
   <Route path="/"           element={<Home     cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
   <Route path="/shop"       element={<Shop     cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
