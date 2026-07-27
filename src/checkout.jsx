@@ -7,6 +7,7 @@ const API_BASE = process.env.REACT_APP_API_URL || "https://rayfinesite-3.onrende
 // Same Supabase project used everywhere else in the app.
 const SUPABASE_URL = "https://ajqqaeejotlghgilgajy.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFqcXFhZWVqb3RsZ2hnaWxnYWp5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjU2MTUsImV4cCI6MjA5NTY0MTYxNX0.fZ1MmCpMiQnwu7HsaK3zP4HXjxrLK6JseEZSUvIkreY";
+const orderIdRef = useRef(null);
 
 // Checks the LATEST stock straight from Supabase (not the possibly-stale
 // numbers already sitting in the cart) — catches the case where stock
@@ -163,7 +164,7 @@ function Checkout({ cart, setCart }) {
       setPaymentError("Please fix the highlighted fields before continuing.");
       return;
     }
-
+orderIdRef.current = `RFO-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     setLoading(true);
 
     try {
