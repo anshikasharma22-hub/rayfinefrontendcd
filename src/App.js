@@ -3095,6 +3095,7 @@ function AppInner() {
   const [toasts, setToasts] = useState([]);
   const [currency, setCurrency] = useState(CURRENCIES[0]);
   const [viewed, setViewed] = useState([]);
+ const [appliedCoupon, setAppliedCoupon] = useState(null);
   const userAuth = useUserAuth();
   const adminAuth = useAdminAuth();
   const isAdminPage = loc.pathname === "/rfo-panel" || loc.pathname === "/login";
@@ -3136,34 +3137,47 @@ function AppInner() {
             {!isAdminPage && (
               <div style={{ position: "sticky", top: 0, zIndex: 1001 }}>
                 <AnnouncementBar />
-                <Navbar cart={cart} wishlist={wishlist} onCartOpen={openCart} user={userAuth.user} />
+                <Navbar cart={cart} wishlist={wishlist} onCartOpen={openCart} user={userAuth.user}  />
+  
+             
               </div>
             )}
 
-            {!isAdminPage && <CartDrawer cart={cart} setCart={setCart} open={cartOpen} onClose={() => setCartOpen(false)} />}
-
-            <Routes>
-              <Route path="/"           element={<Home     cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
-              <Route path="/shop"       element={<Shop     cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
-              <Route path="/wishlist"   element={<Wishlist wishlist={wishlist} setWishlist={setWishlist} cart={cart} setCart={setCart} />} />
-              <Route path="/account"    element={<CustomerAccount userAuth={userAuth} />} />
-              <Route path="/about"      element={<About />} />
-              <Route path="/contact"    element={<Contact />} />
-              <Route path="/track"      element={<TrackOrderPage />} />
-              <Route path="/terms"      element={<Terms />} />
-              <Route path="/checkout"   element={<Checkout cart={cart} setCart={setCart} />} />
-              <Route path="/product/:id" element={<ProductPage cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
-              <Route path="/login"      element={<Login adminAuth={adminAuth} />} />
-              <Route
-                path="/rfo-panel"
-                element={
-                  adminAuth.isAdmin
-                    ? <RFOPanel onLogout={adminAuth.logoutAdmin} />
-                    : <Navigate to="/login" replace />
-                }
-              />
-              <Route path="*" element={<NotFound />} />
-            </Routes>
+            {!isAdminPage && <CartDrawer cart={cart} setCart={setCart} open={cartOpen} onClose={() => setCartOpen(false)} appliedCoupon={appliedCoupon}
+    setAppliedCoupon={setAppliedCoupon} />
+)}
+          <Routes>
+  <Route path="/"           element={<Home     cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
+  <Route path="/shop"       element={<Shop     cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
+  <Route path="/wishlist"   element={<Wishlist wishlist={wishlist} setWishlist={setWishlist} cart={cart} setCart={setCart} />} />
+  <Route path="/account"    element={<CustomerAccount userAuth={userAuth} />} />
+  <Route path="/about"      element={<About />} />
+  <Route path="/contact"    element={<Contact />} />
+  <Route path="/track"      element={<TrackOrderPage />} />
+  <Route path="/terms"      element={<Terms />} />
+  <Route
+    path="/checkout"
+    element={
+      <Checkout
+        cart={cart}
+        setCart={setCart}
+        appliedCoupon={appliedCoupon}
+        setAppliedCoupon={setAppliedCoupon}
+      />
+    }
+  />
+  <Route path="/product/:id" element={<ProductPage cart={cart} setCart={setCart} wishlist={wishlist} setWishlist={setWishlist} />} />
+  <Route path="/login"      element={<Login adminAuth={adminAuth} />} />
+  <Route
+    path="/rfo-panel"
+    element={
+      adminAuth.isAdmin
+        ? <RFOPanel onLogout={adminAuth.logoutAdmin} />
+        : <Navigate to="/login" replace />
+    }
+  />
+  <Route path="*" element={<NotFound />} />
+</Routes>
 
             {!isAdminPage && <Footer />}
             {!isAdminPage && chatOpen && !cartOpen && <Chatbot onClose={() => setChatOpen(false)} />}
