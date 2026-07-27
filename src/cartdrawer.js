@@ -1,8 +1,6 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
-// Same Supabase project already used by the admin panel's Coupons page —
-// any coupon you create there (FESTIVE20, DIWALI10, etc.) works here live.
 const SUPABASE_URL = "https://ajqqaeejotlghgilgajy.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFqcXFhZWVqb3RsZ2hnaWxnYWp5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjU2MTUsImV4cCI6MjA5NTY0MTYxNX0.fZ1MmCpMiQnwu7HsaK3zP4HXjxrLK6JseEZSUvIkreY";
 
@@ -16,17 +14,35 @@ async function fetchCoupon(code) {
   return Array.isArray(data) && data[0] ? data[0] : null;
 }
 
-function CartDrawer({ cart, setCart, open, onClose }) {
+// ✅ appliedCoupon + setAppliedCoupon ab PROPS hain (App.js se lifted) — CartDrawer aur
+// Checkout dono ab isi shared state ko dekhte hain, taaki coupon checkout tak carry ho.
+function CartDrawer({ cart, setCart, open, onClose, appliedCoupon, setAppliedCoupon }) {
   const navigate = useNavigate();
   const [coupon, setCoupon] = useState("");
-  const [discount, setDiscount] = useState(0);
-  const [appliedCode, setAppliedCode] = useState("");
   const [couponMsg, setCouponMsg] = useState("");
   const [checking, setChecking] = useState(false);
   const [removingId, setRemovingId] = useState(null);
 
   const total = cart.reduce((s, i) => s + i.price * i.quantity, 0);
   const itemCount = cart.reduce((s, i) => s + i.quantity, 0);
+
+  // ✅ discount ab ek stored number nahi — har render pe LIVE calculate hota hai
+  // current 'total' se, isliye cart change hone pe automatically sahi rehta hai.
+  const discount = appliedCoupon
+    ? appliedCoupon.discount_type === "percent"
+      ? Math.round(total * (Number(appliedCoupon.discount_value) / 100))
+      : Math.min(Number(appliedCoupon.discount_value), total)
+    : 0;
+
+  // ✅ cart empty ho jaaye toh coupon bhi clear kar do — stale state na reh jaaye
+  useEffect(() => {
+    if (cart.length === 0 && appliedCoupon) {
+      setAppliedCoupon(null);
+      setCoupon("");
+      setCouponMsg("");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cart.length]);
 
   const updateQty = (itemId, delta) => {
     setCart((prev) =>
@@ -35,13 +51,13 @@ function CartDrawer({ cart, setCart, open, onClose }) {
           if ((p._id || p.id) !== itemId) return p;
           const maxQty = Math.max(0, Number(p.stock) || 0);
           const nextQty = p.quantity + delta;
-          // Don't let quantity go above available stock, or below 0
           const clamped = maxQty > 0 ? Math.min(nextQty, maxQty) : nextQty;
           return { ...p, quantity: clamped };
         })
         .filter((p) => p.quantity > 0)
     );
   };
+
   const removeItem = (itemId) => {
     setRemovingId(itemId);
     setTimeout(() => {
@@ -57,21 +73,14 @@ function CartDrawer({ cart, setCart, open, onClose }) {
     try {
       const found = await fetchCoupon(coupon);
       if (!found) {
-        setDiscount(0);
-        setAppliedCode("");
+        setAppliedCoupon(null);
         setCouponMsg("Invalid or expired coupon");
       } else {
-        const d =
-          found.discount_type === "percent"
-            ? Math.round(total * (Number(found.discount_value) / 100))
-            : Math.min(Number(found.discount_value), total);
-        setDiscount(d);
-        setAppliedCode(found.code);
+        setAppliedCoupon(found); // ✅ pura coupon object store — code, discount_type, discount_value sab
         setCouponMsg("");
       }
     } catch {
-      setDiscount(0);
-      setAppliedCode("");
+      setAppliedCoupon(null);
       setCouponMsg("Could not verify coupon — try again");
     } finally {
       setChecking(false);
@@ -79,8 +88,7 @@ function CartDrawer({ cart, setCart, open, onClose }) {
   };
 
   const removeCoupon = () => {
-    setDiscount(0);
-    setAppliedCode("");
+    setAppliedCoupon(null);
     setCoupon("");
     setCouponMsg("");
   };
@@ -121,7 +129,7 @@ function CartDrawer({ cart, setCart, open, onClose }) {
             </div>
           ) : (
             <>
-             <div style={{ padding: "6px 16px" }}>
+              <div style={{ padding: "6px 16px" }}>
                 {cart.map((item) => {
                   const id = item._id || item.id;
                   return (
@@ -170,12 +178,11 @@ function CartDrawer({ cart, setCart, open, onClose }) {
                 })}
               </div>
 
-              {/* Coupon */}
               <div className="cart-coupon-v2">
                 <p className="cart-coupon-label">Have a coupon?</p>
-                {appliedCode ? (
+                {appliedCoupon ? (
                   <div className="cart-coupon-applied">
-                    <span>🏷 <strong>{appliedCode}</strong> applied · saved ₹{discount.toLocaleString()}</span>
+                    <span>🏷 <strong>{appliedCoupon.code}</strong> applied · saved ₹{discount.toLocaleString()}</span>
                     <button onClick={removeCoupon}>Remove</button>
                   </div>
                 ) : (
