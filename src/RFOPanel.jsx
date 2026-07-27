@@ -2118,7 +2118,549 @@ function DashboardPage({ products, loading, setPage, showToast }) {
     </div>
   );
 }
+// ── ADD PRODUCT PAGE ───────────────────────────
+function AddProductPage({ showToast, onSave }) {
+  const [form, setForm] = useState({
+    name: "", description: "", price: "", originalPrice: "", stock: "0",
+    category: "", occasion: "", material: "", tags: "", sku: "",
+    variation1_type: "", variation1_name: "", variation1_values: "",
+    variation2_type: "", variation2_name: "", variation2_values: "",
+    section: "", state: "", taxonomy_id: "", who_made: "", when_made: "", video: "",
+    isBestseller: false, isTrending: false, isNew: false, isVisible: true, onSale: false,
+  });
+  const [images, setImages] = useState([]); // array of urls/base64
+  const [saving, setSaving] = useState(false);
+  const fileRef = useRef();
 
+  const set = (k, v) => setForm(prev => ({ ...prev, [k]: v }));
+
+  const handleFiles = (files) => {
+    const list = Array.from(files || []);
+    if (!list.length) return;
+    const remaining = 10 - images.length;
+    const toRead = list.slice(0, Math.max(0, remaining));
+    if (!toRead.length) { showToast("Max 10 images reached", "error"); return; }
+    let pending = toRead.length;
+    const newImgs = [];
+    toRead.forEach(file => {
+      if (file.size > 5 * 1024 * 1024) { pending--; showToast(`${file.name} too large (max 5MB)`, "error"); return; }
+      const reader = new FileReader();
+      reader.onload = e => {
+        newImgs.push(e.target.result);
+        pending--;
+        if (pending === 0) setImages(prev => [...prev, ...newImgs]);
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const removeImage = (i) => setImages(prev => prev.filter((_, idx) => idx !== i));
+
+  const save = async () => {
+    if (!form.name.trim()) { showToast("Product name required", "error"); return; }
+    if (!form.price || Number(form.price) <= 0) { showToast("Enter a valid price", "error"); return; }
+
+    setSaving(true);
+    try {
+      const stockVal = Math.max(0, parseInt(form.stock) || 0);
+      const payload = {
+        name: form.name.trim(),
+        description: form.description,
+        price: Number(form.price),
+        originalPrice: form.onSale ? (Number(form.originalPrice) || Math.round(Number(form.price) * 1.25)) : null,
+        onSale: form.onSale,
+        inStock: stockVal > 0,
+        stock: stockVal,
+        variantStock: {},
+        sku: (form.sku || generateSKU(form.category)).toUpperCase(),
+        category: form.category,
+        occasion: form.occasion,
+        material: form.material,
+        tags: form.tags,
+        variation1_type: form.variation1_type,
+        variation1_name: form.variation1_name,
+        variation1_values: form.variation1_values,
+        variation2_type: form.variation2_type,
+        variation2_name: form.variation2_name,
+        variation2_values: form.variation2_values,
+        section: form.section,
+        state: form.state,
+        taxonomy_id: form.taxonomy_id,
+        who_made: form.who_made,
+        when_made: form.when_made,
+        video: form.video,
+        isBestseller: form.isBestseller,
+        isTrending: form.isTrending,
+        isNew: form.isNew,
+        isVisible: form.isVisible,
+        excludeFromMeta: false,
+        ...gallerySlotsFromUrls(images),
+      };
+      const row = toDbRow(payload);
+      const result = await supabaseQuery(SUPABASE_TABLE, "POST", [row]);
+      const saved = Array.isArray(result) && result[0] ? fromDbRow(result[0]) : { ...payload, id: Date.now() };
+      onSave(saved);
+    } catch (err) {
+      showToast("Save failed: " + err.message, "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const inp = { width: "100%", padding: "11px 13px", border: "1.5px solid #e8e0d8", borderRadius: 10, fontSize: 13, background: "#faf7f4", color: "#2d2018", fontFamily: "inherit" };
+  const lbl = { fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 5 };
+
+  return (
+    <div style={{ maxWidth: 800, margin: "0 auto", animation: "fadeIn .3s ease" }}>
+      <div className="am-card">
+        <h3 style={{ fontFamily: "'Playfair Display',serif", fontSize: 20, fontWeight: 400, color: "#2d2018", marginBottom: 20 }}>
+          Add New Product
+        </h3>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginBottom: 14 }}>
+          <div style={{ gridColumn: "span 2" }}>
+            <label style={lbl}>Product Name *</label>
+            <input style={inp} value={form.name} onChange={e => set("name", e.target.value)} placeholder="e.g. Kundan Jhumka Earrings" />
+          </div>
+
+          <div>
+            <label style={lbl}>Price (₹) *</label>
+            <input style={inp} type="number" value={form.price} onChange={e => set("price", e.target.value)} />
+          </div>
+          <div>
+            <label style={lbl}>Stock</label>
+            <input style={inp} type="number" min={0} value={form.stock} onChange={e => set("stock", e.target.value)} />
+          </div>
+
+          <div>
+            <label style={lbl}>Category</label>
+            <select style={inp} value={form.category} onChange={e => set("category", e.target.value)}>
+              <option value="">Select category</option>
+              {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+          <div>
+            <label style={lbl}>Occasion</label>
+            <select style={inp} value={form.occasion} onChange={e => set("occasion", e.target.value)}>
+              <option value="">Select occasion</option>
+              {OCCASIONS.map(o => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </div>
+
+          <div>
+            <label style={lbl}>Material</label>
+            <input style={inp} value={form.material} onChange={e => set("material", e.target.value)} placeholder="e.g. Gold Plated Brass" />
+          </div>
+          <div>
+            <label style={lbl}>SKU</label>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input style={{ ...inp, fontFamily: "monospace", fontWeight: 700 }} value={form.sku}
+                onChange={e => set("sku", e.target.value.toUpperCase())} placeholder="Auto-generated if blank" />
+              <button onClick={() => set("sku", generateSKU(form.category))} type="button"
+                style={{ padding: "0 14px", borderRadius: 10, border: "1px solid #d4a574", background: "#fdf5ee", color: "#b07a5a", cursor: "pointer", fontWeight: 700 }}>↻</button>
+            </div>
+          </div>
+
+          <div style={{ gridColumn: "span 2" }}>
+            <label style={lbl}>Tags (comma separated)</label>
+            <input style={inp} value={form.tags} onChange={e => set("tags", e.target.value)} placeholder="e.g. bestseller, festive, gifting" />
+          </div>
+
+          <div>
+            <label style={lbl}>Bangle Size Variation (comma separated)</label>
+            <input style={inp} value={form.variation1_values}
+              onChange={e => setForm(prev => ({ ...prev, variation1_type: "Size", variation1_name: "Size", variation1_values: e.target.value }))}
+              placeholder="e.g. 2.4, 2.6, 2.8" />
+          </div>
+          <div>
+            <label style={lbl}>Colour (comma separated)</label>
+            <input style={inp} value={form.variation2_values}
+              onChange={e => setForm(prev => ({ ...prev, variation2_type: "Colour", variation2_name: "Colour", variation2_values: e.target.value }))}
+              placeholder="e.g. Gold, Silver, Rose Gold" />
+          </div>
+
+          <div style={{ gridColumn: "span 2" }}>
+            <label style={lbl}>Description</label>
+            <textarea rows={4} style={{ ...inp, resize: "vertical" }} value={form.description} onChange={e => set("description", e.target.value)} />
+          </div>
+
+          <div style={{ gridColumn: "span 2" }}>
+            <label style={lbl}>Gallery Images ({images.length})</label>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+              {images.map((img, i) => (
+                <div key={i} style={{ position: "relative", width: 64, height: 64 }}>
+                  <img src={img} alt="" style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 8, border: "1px solid #ede8e3" }}
+                    onError={e => { e.target.src = "https://placehold.co/64x64"; }} />
+                  <button onClick={() => removeImage(i)}
+                    style={{ position: "absolute", top: -6, right: -6, width: 20, height: 20, borderRadius: "50%", background: "#c44a4a", color: "#fff", border: "2px solid #fff", cursor: "pointer", fontSize: 11, padding: 0 }}>✕</button>
+                  {i === 0 && <span style={{ position: "absolute", bottom: -6, left: 0, right: 0, textAlign: "center", fontSize: 8, fontWeight: 700, color: "#b07a5a", background: "#fdf5ee", borderRadius: 4 }}>MAIN</span>}
+                </div>
+              ))}
+              {images.length < 10 && (
+                <label style={{ width: 64, height: 64, border: "2px dashed #e8e0d8", borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", fontSize: 20, color: "#c8b8a8", background: "#faf7f4" }}>
+                  ＋
+                  <input ref={fileRef} type="file" accept="image/*" multiple style={{ display: "none" }} onChange={e => handleFiles(e.target.files)} />
+                </label>
+              )}
+            </div>
+            <p style={{ fontSize: 10, color: "#c8b8a8" }}>First image is the main tile image. Add up to 10.</p>
+          </div>
+        </div>
+
+        <div style={{ marginBottom: 20, display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {[["isBestseller", "⭐ Bestseller"], ["isTrending", "🔥 Trending"], ["isNew", "✨ New"], ["onSale", "🏷 On Sale"], ["isVisible", "👁 Visible"]].map(([k, label]) => (
+            <label key={k} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, cursor: "pointer", color: "#5a4a3e" }}>
+              <input type="checkbox" checked={!!form[k]} onChange={e => set(k, e.target.checked)} style={{ accentColor: "#d4a574", width: 15, height: 15 }} />
+              {label}
+            </label>
+          ))}
+        </div>
+
+        {form.onSale && (
+          <div style={{ marginBottom: 16, maxWidth: 240 }}>
+            <label style={lbl}>Original Price (₹)</label>
+            <input style={inp} type="number" value={form.originalPrice} onChange={e => set("originalPrice", e.target.value)} placeholder="Leave blank to auto-calc +25%" />
+          </div>
+        )}
+
+        <button onClick={save} disabled={saving} className="am-btn-pri"
+          style={{ width: "100%", padding: 14, borderRadius: 10, border: "none", cursor: saving ? "not-allowed" : "pointer", fontSize: 13, fontWeight: 700, letterSpacing: "1px", fontFamily: "inherit" }}>
+          {saving ? "Saving…" : "✓ Save Product"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── BULK IMPORT PAGE ───────────────────────────
+function BulkImportPage({ showToast, onImport }) {
+  const fileRef = useRef();
+  const [headers, setHeaders] = useState([]);
+  const [rows, setRows] = useState([]);
+  const [mapping, setMapping] = useState({});
+  const [usdMode, setUsdMode] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [progress, setProgress] = useState(0);
+
+  const handleFile = (file) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = e => {
+      const { headers: h, rows: r } = parseCSV(e.target.result);
+      if (!h.length) { showToast("Empty/unreadable CSV", "error"); return; }
+      setHeaders(h);
+      setRows(r);
+      setMapping(autoMapHeaders(h));
+      setUsdMode(isUSDPriceCSV(h));
+      showToast(`${r.length} rows loaded from CSV`);
+    };
+    reader.readAsText(file);
+  };
+
+  const updateMapping = (field, header) => setMapping(prev => ({ ...prev, [field]: header }));
+
+  const buildRow = (csvRow) => {
+    const get = (key) => (mapping[key] ? (csvRow[mapping[key]] || "").trim() : "");
+    const name = get("name");
+    if (!name) return null;
+
+    let price = parseFloat(get("price")) || 0;
+    let originalPrice = parseFloat(get("originalPrice")) || null;
+    if (usdMode) {
+      price = Math.round(price * USD_TO_INR_DEFAULT);
+      if (originalPrice) originalPrice = Math.round(originalPrice * USD_TO_INR_DEFAULT);
+    }
+
+    const tagsStr = get("tags");
+    const detected = detectFromTags(tagsStr);
+    const category = get("category") || detected.category || guessCategoryFromTitle(name);
+    const occasion = get("occasion") || detected.occasion;
+    const stockVal = Math.max(0, parseInt(get("stock")) || 0);
+
+    const images = ["image","image2","image3","image4","image5","image6","image7","image8","image9","image10"]
+      .map(k => get(k)).filter(Boolean);
+
+    return toDbRow({
+      name,
+      description: get("description"),
+      price,
+      originalPrice,
+      onSale: !!originalPrice,
+      inStock: stockVal > 0,
+      stock: stockVal,
+      variantStock: {},
+      sku: get("sku") || generateSKU(category),
+      category, occasion,
+      material: get("material"),
+      tags: tagsStr,
+      isBestseller: detected.isBestseller,
+      isTrending: detected.isTrending,
+      isNew: detected.isNew,
+      isVisible: true,
+      variation1_type: get("variation1_type"),
+      variation1_name: get("variation1_name"),
+      variation1_values: get("variation1_values"),
+      variation2_type: get("variation2_type"),
+      variation2_name: get("variation2_name"),
+      variation2_values: get("variation2_values"),
+      taxonomy_id: get("taxonomy_id"),
+      section: get("section"),
+      state: get("state"),
+      who_made: get("who_made"),
+      when_made: get("when_made"),
+      video: get("video"),
+      ...gallerySlotsFromUrls(images),
+    });
+  };
+
+  const runImport = async () => {
+    const built = rows.map(buildRow).filter(Boolean);
+    if (!built.length) { showToast("No valid rows to import — check your column mapping", "error"); return; }
+
+    setImporting(true);
+    setProgress(0);
+    const CHUNK = 50;
+    let imported = 0, failed = 0;
+    for (let i = 0; i < built.length; i += CHUNK) {
+      const chunk = built.slice(i, i + CHUNK);
+      try {
+        await supabaseQuery(SUPABASE_TABLE, "POST", chunk);
+        imported += chunk.length;
+      } catch (err) {
+        failed += chunk.length;
+      }
+      setProgress(Math.round(((i + chunk.length) / built.length) * 100));
+    }
+    setImporting(false);
+    showToast(failed ? `${imported} imported, ${failed} failed` : `${imported} products imported!`, failed ? "error" : "success");
+    if (imported > 0) onImport();
+  };
+
+  const validCount = rows.map(buildRow).filter(Boolean).length;
+
+  return (
+    <div style={{ maxWidth: 1000, margin: "0 auto", animation: "fadeIn .3s ease" }}>
+      <div className="am-card" style={{ marginBottom: 16 }}>
+        <h3 style={{ fontFamily: "'Playfair Display',serif", fontSize: 20, fontWeight: 400, color: "#2d2018", marginBottom: 6 }}>Bulk Upload Products</h3>
+        <p style={{ fontSize: 12, color: "#b8a898", marginBottom: 16 }}>Upload a CSV — map your columns below, preview, then import all at once.</p>
+        <div onClick={() => fileRef.current?.click()}
+          style={{ border: "2px dashed #e8e0d8", borderRadius: 14, padding: "28px 20px", textAlign: "center", cursor: "pointer", background: "#faf7f4" }}>
+          <input ref={fileRef} type="file" accept=".csv" style={{ display: "none" }} onChange={e => handleFile(e.target.files[0])} />
+          <div style={{ fontSize: 32, marginBottom: 8 }}>📄</div>
+          <p style={{ fontSize: 13, color: "#5a4a3e" }}>Click to select CSV file</p>
+        </div>
+      </div>
+
+      {headers.length > 0 && (
+        <>
+          <div className="am-card" style={{ marginBottom: 16 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+              <h4 style={{ fontFamily: "'Playfair Display',serif", fontSize: 16, fontWeight: 400, color: "#2d2018" }}>Column Mapping</h4>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, cursor: "pointer", color: "#5a4a3e" }}>
+                <input type="checkbox" checked={usdMode} onChange={e => setUsdMode(e.target.checked)} style={{ accentColor: "#d4a574" }} />
+                Prices are in USD (convert to ₹ at {USD_TO_INR_DEFAULT})
+              </label>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 10 }}>
+              {PRODUCT_FIELDS.map(f => (
+                <div key={f.key}>
+                  <label style={{ fontSize: 10, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", display: "block", marginBottom: 4 }}>
+                    {f.label}{f.required && " *"}
+                  </label>
+                  <select value={mapping[f.key] || ""} onChange={e => updateMapping(f.key, e.target.value)}
+                    style={{ width: "100%", padding: "6px 8px", border: "1.5px solid #e8e0d8", borderRadius: 6, fontSize: 11, background: "#fff", color: "#2d2018" }}>
+                    <option value="">— Not mapped —</option>
+                    {headers.map(h => <option key={h} value={h}>{h}</option>)}
+                  </select>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="am-card table-wrap" style={{ padding: 0, overflow: "hidden" }}>
+            <div style={{ padding: "14px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #ede8e3", flexWrap: "wrap", gap: 10 }}>
+              <span style={{ fontSize: 13, fontWeight: 600, color: "#2d2018" }}>
+                {validCount} valid / {rows.length} total rows
+              </span>
+              <button onClick={runImport} disabled={importing || !validCount} className="am-btn-pri"
+                style={{ padding: "9px 18px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 600, fontFamily: "inherit" }}>
+                {importing ? `Importing… ${progress}%` : `✓ Import ${validCount} Product(s)`}
+              </button>
+            </div>
+            <div style={{ overflowX: "auto", maxHeight: 420, overflowY: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                <thead><tr style={{ background: "#faf7f4" }}>
+                  {["Name", "Price", "Category", "Stock", "Status"].map(h => (
+                    <th key={h} style={{ fontSize: 10, color: "#c8b8a8", fontWeight: 700, textAlign: "left", padding: "8px 12px", borderBottom: "1px solid #ede8e3", textTransform: "uppercase" }}>{h}</th>
+                  ))}
+                </tr></thead>
+                <tbody>
+                  {rows.slice(0, 200).map((r, i) => {
+                    const built = buildRow(r);
+                    return (
+                      <tr key={i} style={{ borderBottom: "1px solid #f5f0ea", background: built ? "transparent" : "#fdf3f0" }}>
+                        <td style={{ padding: "8px 12px", maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{built?.name || "—"}</td>
+                        <td style={{ padding: "8px 12px" }}>{built ? formatINR(built.price) : "—"}</td>
+                        <td style={{ padding: "8px 12px" }}>{built?.category || "—"}</td>
+                        <td style={{ padding: "8px 12px" }}>{built?.stock ?? "—"}</td>
+                        <td style={{ padding: "8px 12px" }}>
+                          {built
+                            ? <span style={{ fontSize: 10, fontWeight: 700, padding: "3px 8px", borderRadius: 20, background: "#e8f5e8", color: "#4a8f4a" }}>Ready</span>
+                            : <span style={{ fontSize: 10, fontWeight: 700, padding: "3px 8px", borderRadius: 20, background: "#fde8e8", color: "#c44a4a" }}>Missing name</span>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {rows.length > 200 && <p style={{ padding: 12, fontSize: 11, color: "#c8b8a8", textAlign: "center" }}>Showing first 200 of {rows.length} rows.</p>}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ── ORDERS PAGE ────────────────────────────────
+const ORDER_STATUSES = ["new", "processing", "shipped", "out_for_delivery", "delivered", "cancelled"];
+const ORDER_STATUS_COLORS = {
+  new: { bg: "#e8f0fd", color: "#5a7fc4" },
+  processing: { bg: "#fdf3e3", color: "#c47a2a" },
+  shipped: { bg: "#e8f5e8", color: "#4a8f4a" },
+  out_for_delivery: { bg: "#f0e8ff", color: "#7a4ab0" },
+  delivered: { bg: "#d4edda", color: "#2a6a2a" },
+  cancelled: { bg: "#fde8e8", color: "#c44a4a" },
+};
+
+function OrdersPage({ showToast }) {
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [viewOrder, setViewOrder] = useState(null);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    supabaseQuery("orders?select=*&order=created_at.desc&limit=500")
+      .then(data => { setOrders(Array.isArray(data) ? data : []); setLoading(false); })
+      .catch(err => { setOrders([]); setLoading(false); showToast?.("Could not load orders: " + err.message, "error"); });
+  }, [showToast]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const updateStatus = async (id, status) => {
+    try {
+      await supabaseQuery(`orders?id=eq.${id}`, "PATCH", { status });
+      setOrders(prev => prev.map(o => o.id === id ? { ...o, status } : o));
+      showToast("Order status updated!");
+    } catch (err) {
+      showToast("Update failed: " + err.message, "error");
+    }
+  };
+
+  const deleteOrder = async (id) => {
+    if (!window.confirm("Delete this order? This can't be undone.")) return;
+    try {
+      await supabaseQuery(`orders?id=eq.${id}`, "DELETE");
+      setOrders(prev => prev.filter(o => o.id !== id));
+      showToast("Order deleted");
+    } catch (err) {
+      showToast("Delete failed: " + err.message, "error");
+    }
+  };
+
+  const filtered = orders.filter(o => {
+    const q = search.toLowerCase();
+    const matchSearch = !q || String(o.id).toLowerCase().includes(q)
+      || (o.customer_name || o.customer || "").toLowerCase().includes(q)
+      || (o.phone || "").toLowerCase().includes(q)
+      || (o.customer_email || "").toLowerCase().includes(q);
+    const matchStatus = statusFilter === "all" || o.status === statusFilter;
+    return matchSearch && matchStatus;
+  });
+
+  const totalRevenue = filtered.filter(o => o.status !== "cancelled").reduce((s, o) => s + (Number(o.amount) || 0), 0);
+
+  return (
+    <div style={{ animation: "fadeIn .3s ease" }}>
+      <div style={{ display: "flex", gap: 10, marginBottom: 16, flexWrap: "wrap", alignItems: "center" }}>
+        <input placeholder="Search order ID, customer, phone, email…" value={search} onChange={e => setSearch(e.target.value)}
+          style={{ flex: 1, minWidth: 220, padding: "10px 14px", border: "1.5px solid #e8e0d8", borderRadius: 10, fontSize: 13, background: "#fff", color: "#2d2018" }} />
+        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}
+          style={{ padding: "10px 12px", border: "1.5px solid #e8e0d8", borderRadius: 10, fontSize: 13, background: "#fff", color: "#2d2018" }}>
+          <option value="all">All Statuses</option>
+          {ORDER_STATUSES.map(s => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
+        </select>
+        <span style={{ fontSize: 12, color: "#c8b8a8", whiteSpace: "nowrap" }}>{filtered.length} orders · {formatINR(totalRevenue)}</span>
+      </div>
+
+      <div className="am-card table-wrap" style={{ padding: 0, overflow: "hidden" }}>
+        {loading ? (
+          <p style={{ padding: 40, textAlign: "center", color: "#c8b8a8", fontStyle: "italic" }}>Loading orders…</p>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 900 }}>
+              <thead><tr style={{ background: "#faf7f4" }}>
+                {["Order ID", "Customer", "City", "Amount", "Status", "Date", ""].map(h => (
+                  <th key={h} style={{ fontSize: 10, color: "#c8b8a8", fontWeight: 700, textAlign: "left", padding: "10px 14px", borderBottom: "1px solid #ede8e3", textTransform: "uppercase", letterSpacing: "0.8px", whiteSpace: "nowrap" }}>{h}</th>
+                ))}
+              </tr></thead>
+              <tbody>
+                {filtered.length === 0 ? (
+                  <tr><td colSpan={7} style={{ textAlign: "center", padding: 30, color: "#c8b8a8" }}>No orders found.</td></tr>
+                ) : filtered.map(o => {
+                  const sc = ORDER_STATUS_COLORS[o.status] || ORDER_STATUS_COLORS.new;
+                  return (
+                    <tr key={o.id} className="am-tr" style={{ borderBottom: "1px solid #f5f0ea" }}>
+                      <td style={{ padding: "10px 14px", fontWeight: 700, color: "#b07a5a", cursor: "pointer" }} onClick={() => setViewOrder(o)}>{o.id}</td>
+                      <td style={{ padding: "10px 14px" }}>{o.customer_name || o.customer || "—"}</td>
+                      <td style={{ padding: "10px 14px", color: "#b8a898" }}>{o.city || "—"}</td>
+                      <td style={{ padding: "10px 14px", fontWeight: 600 }}>{formatINR(o.amount)}</td>
+                      <td style={{ padding: "10px 14px" }}>
+                        <select value={o.status} onChange={e => updateStatus(o.id, e.target.value)}
+                          style={{ fontSize: 11, fontWeight: 700, padding: "4px 8px", borderRadius: 20, border: "none", background: sc.bg, color: sc.color, cursor: "pointer" }}>
+                          {ORDER_STATUSES.map(s => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
+                        </select>
+                      </td>
+                      <td style={{ padding: "10px 14px", color: "#b8a898", fontSize: 11 }}>
+                        {o.created_at ? new Date(o.created_at).toLocaleDateString() : "—"}
+                      </td>
+                      <td style={{ padding: "10px 14px" }}>
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <button onClick={() => setViewOrder(o)} style={{ padding: "5px 10px", border: "1px solid #d4a574", borderRadius: 6, background: "#fff", cursor: "pointer", fontSize: 11, color: "#b07a5a", fontFamily: "inherit" }}>View</button>
+                          <button onClick={() => deleteOrder(o.id)} style={{ padding: "5px 10px", border: "1px solid #e8d8d8", borderRadius: 6, background: "none", cursor: "pointer", fontSize: 11, color: "#c44a4a", fontFamily: "inherit" }}>🗑</button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {viewOrder && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}
+          onClick={() => setViewOrder(null)}>
+          <div onClick={e => e.stopPropagation()} style={{ background: "#fff", borderRadius: 16, padding: 28, maxWidth: 480, width: "100%", maxHeight: "85vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,0.15)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
+              <h3 style={{ fontFamily: "'Playfair Display',serif", fontSize: 20, fontWeight: 400, color: "#2d2018" }}>Order {viewOrder.id}</h3>
+              <button onClick={() => setViewOrder(null)} style={{ background: "none", border: "none", fontSize: 18, cursor: "pointer", color: "#b8a898" }}>✕</button>
+            </div>
+            {Object.entries(viewOrder).map(([k, v]) => (
+              <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", borderBottom: "1px solid #f5f0ea", fontSize: 12 }}>
+                <span style={{ color: "#b8a898", fontWeight: 600, textTransform: "capitalize" }}>{k.replace(/_/g, " ")}</span>
+                <span style={{ color: "#2d2018", textAlign: "right", wordBreak: "break-word" }}>{String(v ?? "—")}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 // ── PRODUCTS PAGE (per-row category/occasion/sale/bestseller/trending toggles) ──
 function ProductsPage({ products, loading, showToast, setProducts }) {
   const [search, setSearch] = useState("");
