@@ -1,7 +1,6 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useCurrency } from "./App";
-const orderIdRef = useRef(null);
 
 const API_BASE = process.env.REACT_APP_API_URL || "https://rayfinesite-3.onrender.com";
 
@@ -82,6 +81,7 @@ const PINCODE_REGEX = /^[1-9][0-9]{5}$/;
 function Checkout({ cart, setCart }) {
   const navigate = useNavigate();
   const { currency } = useCurrency();
+  const orderIdRef = useRef(null);   
   const [customer, setCustomer] = useState({
     name: "",
     address: "",
@@ -147,15 +147,15 @@ function Checkout({ cart, setCart }) {
     return Object.keys(errors).length === 0;
   };
 
-  const finalizeOrder = () => {
-    const orderId = `RFO-${Date.now()}`;
-    setOrderPlaced(true);
-    setTimeout(() => {
-      setCart([]);
-      navigate("/");
-      alert(`Order placed! Order ID: ${orderId}\n\nYou'll receive confirmation on ${customer.phone}`);
-    }, 2000);
-  };
+ const finalizeOrder = () => {
+  const orderId = orderIdRef.current;   
+  setOrderPlaced(true);
+  setTimeout(() => {
+    setCart([]);
+    navigate("/");
+    alert(`Order placed! Order ID: ${orderId}\n\nYou'll receive confirmation on ${customer.phone}`);
+  }, 2000);
+};
 
   const placeOrder = async () => {
     setPaymentError("");
@@ -200,15 +200,25 @@ orderIdRef.current = `RFO-${Date.now()}-${Math.random().toString(36).slice(2, 6)
       }
 
       // 2. Create order on backend (amount always sent in INR rupees, backend converts to paise)
-      const orderRes = await fetch(`${API_BASE}/api/create-order`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount: total,
-          currencyCode: currency?.code || "INR", // Tells backend exactly how to evaluate the incoming number
-          cartItems: cart.map(i => ({ id: i._id || i.id, qty: i.quantity })) // Good practice for backend verification validation
-        }),
-      });
+    const orderRes = await fetch(`${API_BASE}/api/create-order`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    amount: total,
+    currencyCode: currency?.code || "INR",
+    cartItems: cart.map(i => ({ id: i._id || i.id, qty: i.quantity })),
+    clientOrderId: orderIdRef.current,   
+    customer: {                          
+      name: customer.name,
+      phone: customer.phone,
+      email: customer.email,
+      address: customer.address,
+      city: customer.city,
+      state: customer.state,
+      pincode: customer.pincode,
+    },
+  }),
+});
 
       if (!orderRes.ok) {
         setLoading(false);
@@ -248,15 +258,16 @@ orderIdRef.current = `RFO-${Date.now()}-${Math.random().toString(36).slice(2, 6)
         handler: async function (response) {
           // 4. Verify payment on backend
           try {
-            const verifyRes = await fetch(`${API_BASE}/api/verify-payment`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
-              }),
-            });
+           const verifyRes = await fetch(`${API_BASE}/api/verify-payment`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    razorpay_order_id: response.razorpay_order_id,
+    razorpay_payment_id: response.razorpay_payment_id,
+    razorpay_signature: response.razorpay_signature,
+    clientOrderId: orderIdRef.current,   
+  }),
+});
 
             if (!verifyRes.ok) {
               setLoading(false);
@@ -347,24 +358,27 @@ orderIdRef.current = `RFO-${Date.now()}-${Math.random().toString(36).slice(2, 6)
     );
   }
 
-  if (orderPlaced) {
-    return (
-      <div className="page-content" style={{ minHeight: "60vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "60px 20px" }}>
-        <div style={{ textAlign: "center", maxWidth: "500px", animation: "fadeSlideIn 0.4s ease" }}>
-          <div style={{ fontSize: "80px", marginBottom: "20px", animation: "bounce 0.6s ease" }}>✨</div>
-          <h2 style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "36px", color: "var(--primary)", marginBottom: "12px" }}>Order Confirmed!</h2>
-          <p style={{ fontSize: "16px", color: "var(--text-muted)", lineHeight: "1.8", marginBottom: "24px" }}>
-            Thank you for your order, <strong>{customer.name}</strong>! We'll send you updates on WhatsApp at <strong>{customer.phone}</strong>.
+ if (orderPlaced) {
+  return (
+    <div className="page-content" style={{ minHeight: "60vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "60px 20px" }}>
+      <div style={{ textAlign: "center", maxWidth: "500px", animation: "fadeSlideIn 0.4s ease" }}>
+        <div style={{ fontSize: "80px", marginBottom: "20px", animation: "bounce 0.6s ease" }}>✨</div>
+        <h2 style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "36px", color: "var(--primary)", marginBottom: "12px" }}>Order Confirmed!</h2>
+        <p style={{ fontSize: "16px", color: "var(--text-muted)", lineHeight: "1.8", marginBottom: "24px" }}>
+          Thank you for your order, <strong>{customer.name}</strong>! We'll send you updates on WhatsApp at <strong>{customer.phone}</strong>.
+        </p>
+        <div style={{ background: "var(--cream)", padding: "24px", borderRadius: "12px", border: "1px solid var(--border-light)", marginBottom: "28px" }}>
+          <p style={{ fontSize: "13px", fontWeight: 700, color: "var(--primary)", marginBottom: "10px" }}>
+            Order ID: {orderIdRef.current}   {/* ✅ add */}
           </p>
-          <div style={{ background: "var(--cream)", padding: "24px", borderRadius: "12px", border: "1px solid var(--border-light)", marginBottom: "28px" }}>
-            <p style={{ fontSize: "13px", color: "var(--text-muted)", marginBottom: "12px" }}>Order will be dispatched within 2-3 days.</p>
-            <p style={{ fontSize: "13px", fontWeight: 700, color: "var(--primary)" }}>Use <strong>/track</strong> to monitor your delivery</p>
-          </div>
-          <Link to="/" className="btn-primary">Back to Home</Link>
+          <p style={{ fontSize: "13px", color: "var(--text-muted)", marginBottom: "12px" }}>Order will be dispatched within 2-3 days.</p>
+          <p style={{ fontSize: "13px", fontWeight: 700, color: "var(--primary)" }}>Use <strong>/track</strong> to monitor your delivery</p>
         </div>
+        <Link to="/" className="btn-primary">Back to Home</Link>
       </div>
-    );
-  }
+    </div>
+  );
+}
 
   return (
     <div className="page-content">
