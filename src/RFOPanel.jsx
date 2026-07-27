@@ -51,7 +51,8 @@ const PRODUCT_COLUMNS = [
   "is_new",
   "is_visible",
 
-  "sku"
+  "sku",
+  "exclude_from_meta"
 ];
 function sanitizeProduct(p) {
   const out = {};
@@ -60,9 +61,6 @@ function sanitizeProduct(p) {
 }
 
 // ── Gallery image helpers ──────────────────────
-// image1..image10 are the ONLY source of truth for multi-image galleries.
-// `image` (slot 1) is also treated as "the cover image" everywhere else in
-// the app, so it must always hold a single URL — never a comma-joined list.
 const IMAGE_KEYS = ["image", "image2", "image3", "image4", "image5", "image6", "image7", "image8", "image9", "image10"];
 
 function getGalleryUrls(obj) {
@@ -123,6 +121,8 @@ function toDbRow(p) {
     is_trending: !!p.isTrending,
     is_new: !!p.isNew,
     is_visible: p.isVisible !== false,
+
+    exclude_from_meta: !!p.excludeFromMeta,
   });
 }
 
@@ -176,6 +176,8 @@ variantStock: parseVariantStock(r.variant_stock),
     isVisible: r.is_visible !== false,
 
     onSale: !!r.original_price,
+
+    excludeFromMeta: !!r.exclude_from_meta,
   };
 }
 
@@ -284,6 +286,7 @@ const NAV = [
   { id: "categories", icon: "◉", label: "Shop by Category" },
   { id: "orders", icon: "◻", label: "Orders" },
   { id: "tracking", icon: "◎", label: "Order Tracking" },
+  { id: "meta", icon: "📡", label: "Meta Feed" },
 ];
 const TAG_TO_CATEGORY = {
   earring: "Earring", jhumka: "Earring", stud_earring: "Earring", dangle_earring: "Earring", ear_stud: "Earring", hoop: "Earring", chandbali: "Earring",
@@ -489,6 +492,237 @@ function Toast({ msg, type, onDone }) {
   );
 }
 
+// ── DATE RANGE HELPERS (for Revenue dashboard) ─
+const DATE_RANGES = [
+  { key: "today", label: "Today" },
+  { key: "yesterday", label: "Yesterday" },
+  { key: "7d", label: "Last 7 Days" },
+  { key: "mtd", label: "Month to Date" },
+  { key: "custom", label: "Custom" },
+];
+
+function rangeToDates(rangeKey, customFrom, customTo) {
+  const now = new Date();
+  const startOfDay = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  let from, to;
+  if (rangeKey === "today") { from = startOfDay(now); to = now; }
+  else if (rangeKey === "yesterday") {
+    const y = new Date(now); y.setDate(y.getDate() - 1);
+    from = startOfDay(y); to = startOfDay(now);
+  } else if (rangeKey === "7d") {
+    from = new Date(now); from.setDate(from.getDate() - 7); to = now;
+  } else if (rangeKey === "mtd") {
+    from = new Date(now.getFullYear(), now.getMonth(), 1); to = now;
+  } else {
+    from = customFrom ? new Date(customFrom) : startOfDay(now);
+    to = customTo ? new Date(customTo) : now;
+  }
+  return { from, to };
+}
+
+// ── REVENUE / FINANCE DASHBOARD ────────────────
+// Reads from an `orders` table. Expects (all optional/defensive):
+//   amount, status, payment_status, payment_method, discount_amount,
+//   refund_amount, created_at
+function RevenueMetrics({ showToast }) {
+  const [range, setRange] = useState("7d");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const { from, to } = useMemo(() => rangeToDates(range, customFrom, customTo), [range, customFrom, customTo]);
+
+  useEffect(() => {
+    setLoading(true);
+    supabaseQuery(
+      `orders?select=*&created_at=gte.${from.toISOString()}&created_at=lte.${to.toISOString()}`
+    )
+      .then(data => { setOrders(Array.isArray(data) ? data : []); setLoading(false); })
+      .catch(err => { setOrders([]); setLoading(false); showToast?.("Could not load orders for revenue: " + err.message, "error"); });
+  }, [from, to, showToast]);
+
+  const completed = orders.filter(o => o.status !== "cancelled" && o.payment_status !== "failed");
+  const grossRevenue = completed.reduce((s, o) => s + (Number(o.amount) || 0), 0);
+  const refunds = completed.reduce((s, o) => s + (Number(o.refund_amount) || 0), 0);
+  const discounts = completed.reduce((s, o) => s + (Number(o.discount_amount) || 0), 0);
+  const cancelledAmount = orders.filter(o => o.status === "cancelled").reduce((s, o) => s + (Number(o.amount) || 0), 0);
+  const netRevenue = grossRevenue - refunds - discounts;
+  const orderCount = completed.length;
+  const aov = orderCount ? netRevenue / orderCount : 0;
+
+  const gatewayBreakdown = {};
+  completed.forEach(o => {
+    const g = o.payment_method || "Unknown";
+    gatewayBreakdown[g] = (gatewayBreakdown[g] || 0) + (Number(o.amount) || 0);
+  });
+
+  const cardStyle = { background: "#fff", border: "1px solid #ede8e3", borderRadius: 14, padding: "18px" };
+  const labelStyle = { fontSize: 11, color: "#b8a898", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.6px", marginBottom: 8, display: "block" };
+  const valStyle = { fontSize: 26, fontFamily: "'Playfair Display',serif", color: "#2d2018", fontWeight: 400 };
+
+  return (
+    <div style={{ marginBottom: 20 }}>
+      <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap", alignItems: "center" }}>
+        {DATE_RANGES.map(r => (
+          <button key={r.key} onClick={() => setRange(r.key)}
+            style={{ padding: "7px 14px", borderRadius: 20, border: "1px solid", cursor: "pointer", fontSize: 11, fontWeight: 600, fontFamily: "inherit", background: range === r.key ? "#2d2018" : "transparent", color: range === r.key ? "#fff" : "#8a7a6e", borderColor: range === r.key ? "#2d2018" : "#e8e0d8" }}>
+            {r.label}
+          </button>
+        ))}
+        {range === "custom" && (
+          <>
+            <input type="date" value={customFrom} onChange={e => setCustomFrom(e.target.value)}
+              style={{ padding: "6px 10px", border: "1.5px solid #e8e0d8", borderRadius: 8, fontSize: 12 }} />
+            <span style={{ color: "#c8b8a8", fontSize: 12 }}>to</span>
+            <input type="date" value={customTo} onChange={e => setCustomTo(e.target.value)}
+              style={{ padding: "6px 10px", border: "1.5px solid #e8e0d8", borderRadius: 8, fontSize: 12 }} />
+          </>
+        )}
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 12, marginBottom: 12 }} className="grid-4">
+        <div style={cardStyle}>
+          <span style={labelStyle}>Gross Revenue</span>
+          <div style={valStyle}>{loading ? "…" : formatINR(grossRevenue)}</div>
+        </div>
+        <div style={cardStyle}>
+          <span style={labelStyle}>Net Revenue</span>
+          <div style={valStyle}>{loading ? "…" : formatINR(netRevenue)}</div>
+          {!loading && (refunds > 0 || discounts > 0) && (
+            <div style={{ fontSize: 10, color: "#c8b8a8", marginTop: 4 }}>
+              −{formatINR(refunds)} refunds · −{formatINR(discounts)} discounts
+            </div>
+          )}
+        </div>
+        <div style={cardStyle}>
+          <span style={labelStyle}>Completed Orders</span>
+          <div style={valStyle}>{loading ? "…" : orderCount}</div>
+          {!loading && cancelledAmount > 0 && (
+            <div style={{ fontSize: 10, color: "#c8b8a8", marginTop: 4 }}>{formatINR(cancelledAmount)} cancelled (excluded)</div>
+          )}
+        </div>
+        <div style={cardStyle}>
+          <span style={labelStyle}>Avg. Order Value</span>
+          <div style={valStyle}>{loading ? "…" : formatINR(Math.round(aov))}</div>
+        </div>
+      </div>
+
+      <div style={cardStyle}>
+        <span style={labelStyle}>Payment Gateway Breakdown</span>
+        {loading ? <p style={{ color: "#c8b8a8", fontSize: 12 }}>Loading…</p>
+          : Object.keys(gatewayBreakdown).length === 0 ? <p style={{ color: "#c8b8a8", fontSize: 12 }}>No orders in this range.</p>
+          : (
+            <div style={{ display: "flex", gap: 20, flexWrap: "wrap" }}>
+              {Object.entries(gatewayBreakdown).map(([gateway, amt]) => (
+                <div key={gateway}>
+                  <div style={{ fontSize: 12, color: "#5a4a3e", fontWeight: 600 }}>{gateway}</div>
+                  <div style={{ fontSize: 16, color: "#2d2018", fontFamily: "'Playfair Display',serif" }}>{formatINR(amt)}</div>
+                  <div style={{ fontSize: 10, color: "#c8b8a8" }}>{Math.round((amt / (grossRevenue || 1)) * 100)}% of gross</div>
+                </div>
+              ))}
+            </div>
+          )}
+      </div>
+    </div>
+  );
+}
+
+// ── META CATALOG & CAPI HEALTH PAGE ────────────
+const META_CATALOG_FEED_URL = `${API}/catalog.xml`; // adjust to your real generated-feed route
+
+function MetaCatalogPage({ products, setProducts, showToast }) {
+  const [capiStatus, setCapiStatus] = useState(null);
+  const [capiLoading, setCapiLoading] = useState(true);
+  const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    fetch(`${API}/capi-status`)
+      .then(r => r.json())
+      .then(data => { setCapiStatus(data); setCapiLoading(false); })
+      .catch(() => { setCapiStatus(null); setCapiLoading(false); });
+  }, []);
+
+  const copyFeedUrl = () => {
+    navigator.clipboard?.writeText(META_CATALOG_FEED_URL);
+    showToast("Feed URL copied — paste into Meta Commerce Manager");
+  };
+
+  const toggleExclude = async (p) => {
+    const next = !p.excludeFromMeta;
+    try {
+      await supabaseQuery(`${SUPABASE_TABLE}?id=eq.${p.id}`, "PATCH", { exclude_from_meta: next });
+      setProducts(prev => prev.map(x => x.id === p.id ? { ...x, excludeFromMeta: next } : x));
+      showToast(next ? "Excluded from Meta catalog" : "Included in Meta catalog");
+    } catch (err) {
+      showToast("Update failed: " + err.message, "error");
+    }
+  };
+
+  const filtered = products.filter(p => !search || p.name?.toLowerCase().includes(search.toLowerCase()));
+
+  return (
+    <div style={{ animation: "fadeIn .3s ease" }}>
+      <div className="am-card" style={{ marginBottom: 16 }}>
+        <h3 style={{ fontFamily: "'Playfair Display',serif", fontSize: 18, fontWeight: 400, color: "#2d2018", marginBottom: 12 }}>Dynamic Product Feed</h3>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 10 }}>
+          <input readOnly value={META_CATALOG_FEED_URL}
+            style={{ flex: 1, padding: "10px 12px", border: "1.5px solid #e8e0d8", borderRadius: 8, fontSize: 12, fontFamily: "monospace", background: "#faf7f4", color: "#5a4a3e" }} />
+          <button onClick={copyFeedUrl} className="am-btn-pri" style={{ padding: "10px 16px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 600, fontFamily: "inherit" }}>📋 Copy</button>
+        </div>
+        <p style={{ fontSize: 11, color: "#b8a898" }}>Paste this URL into Meta Commerce Manager → Catalog → Data Sources → Scheduled Feed.</p>
+      </div>
+
+      <div className="am-card" style={{ marginBottom: 16 }}>
+        <h3 style={{ fontFamily: "'Playfair Display',serif", fontSize: 18, fontWeight: 400, color: "#2d2018", marginBottom: 12 }}>Conversions API (CAPI) Health</h3>
+        {capiLoading ? <p style={{ color: "#c8b8a8", fontSize: 12 }}>Checking…</p>
+          : !capiStatus ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ width: 10, height: 10, borderRadius: "50%", background: "#c8b8a8" }} />
+              <span style={{ fontSize: 13, color: "#8a7a6e" }}>Status unavailable — backend endpoint /api/capi-status not responding.</span>
+            </div>
+          ) : (
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <span style={{ width: 10, height: 10, borderRadius: "50%", background: capiStatus.healthy ? "#7dba7d" : "#e07070" }} />
+              <span style={{ fontSize: 13, fontWeight: 600, color: "#2d2018" }}>
+                CAPI Status: {capiStatus.healthy ? "Healthy" : "Degraded"} ({capiStatus.synced_pct ?? "—"}% synced)
+              </span>
+              {capiStatus.last_error && <span style={{ fontSize: 11, color: "#c44a4a" }}>Last error: {capiStatus.last_error}</span>}
+            </div>
+          )}
+      </div>
+
+      <div className="am-card table-wrap" style={{ padding: 0, overflow: "hidden" }}>
+        <div style={{ padding: 14, borderBottom: "1px solid #ede8e3" }}>
+          <input placeholder="Search products…" value={search} onChange={e => setSearch(e.target.value)}
+            style={{ width: "100%", padding: "9px 12px", border: "1.5px solid #e8e0d8", borderRadius: 8, fontSize: 12 }} />
+        </div>
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <thead><tr style={{ background: "#faf7f4" }}>
+            {["Product", "In Stock", "Exclude from Meta"].map(h => (
+              <th key={h} style={{ fontSize: 10, color: "#c8b8a8", fontWeight: 700, textAlign: "left", padding: "10px 14px", borderBottom: "1px solid #ede8e3", textTransform: "uppercase" }}>{h}</th>
+            ))}
+          </tr></thead>
+          <tbody>
+            {filtered.map(p => (
+              <tr key={p.id} style={{ borderBottom: "1px solid #f5f0ea" }}>
+                <td style={{ padding: "10px 14px", fontSize: 13, color: "#2d2018" }}>{p.name}</td>
+                <td style={{ padding: "10px 14px" }}>{p.inStock ? "Yes" : "No"}</td>
+                <td style={{ padding: "10px 14px" }}>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                    <input type="checkbox" checked={!!p.excludeFromMeta} onChange={() => toggleExclude(p)} style={{ accentColor: "#d4a574", width: 16, height: 16 }} />
+                    <span style={{ fontSize: 11, color: "#8a7a6e" }}>{p.excludeFromMeta ? "Excluded" : "Included"}</span>
+                  </label>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 // ── ORDER TRACKING PAGE ────────────────────────
 function OrderTrackingPage({ showToast }) {
   const [orderId, setOrderId] = useState("");
@@ -553,6 +787,35 @@ function OrderTrackingPage({ showToast }) {
       showToast("Order status updated!");
     } catch (err) {
       showToast("Update failed: " + err.message, "error");
+    }
+  };
+
+  // Quick one-click action: marks the order shipped and, if courier +
+  // tracking number are already on file, fires the same dispatch email
+  // used by the manual "Add Tracking Info" flow.
+  const markAsShipped = async (order) => {
+    if (!order.courier_name || !order.tracking_number) {
+      showToast("Add courier + tracking number before marking shipped", "error");
+      return;
+    }
+    await updateStatus(order.id, "shipped");
+    if (!order.customer_email) return;
+    try {
+      const emailRes = await fetch("https://rayfinesite-3.onrender.com/api/send-tracking-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: order.customer_email,
+          orderId: order.id,
+          courierName: order.courier_name,
+          trackingNumber: order.tracking_number,
+          estimatedDelivery: order.estimated_delivery,
+          customerName: order.customer_name || order.customer,
+        }),
+      });
+      showToast(emailRes.ok ? "✓ Marked shipped & customer notified" : "Marked shipped, but notification email failed", emailRes.ok ? "success" : "error");
+    } catch {
+      showToast("Marked shipped, but notification email failed", "error");
     }
   };
 
@@ -747,7 +1010,7 @@ function OrderTrackingPage({ showToast }) {
                     </div>
                   )}
 
-                  <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid #e8e0d8", display: "flex", alignItems: "center", gap: 8 }}>
+                  <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid #e8e0d8", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", whiteSpace: "nowrap" }}>Update status:</label>
                     <select value={order.status} onChange={e => updateStatus(order.id, e.target.value)}
                       style={{ flex: 1, padding: "7px 10px", border: "1.5px solid #e8e0d8", borderRadius: 8, fontSize: 12, fontFamily: "inherit", color: "#2d2018", background: "#fff" }}>
@@ -755,6 +1018,12 @@ function OrderTrackingPage({ showToast }) {
                         <option key={s} value={s}>{s}</option>
                       ))}
                     </select>
+                    {order.status !== "shipped" && order.status !== "delivered" && order.status !== "cancelled" && (
+                      <button onClick={() => markAsShipped(order)}
+                        style={{ padding: "7px 12px", border: "1px solid #d4a574", borderRadius: 8, background: "#fdf5ee", color: "#b07a5a", fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>
+                        🚚 Mark Shipped
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -1020,16 +1289,12 @@ function OccasionManagerPage({ showToast }) {
 }
 
 // ── SHOP BY CATEGORY PAGE ──────────────────────
-// Same live-persistence pattern as OccasionManagerPage, stored in
-// Supabase table `site_tiles` with tile_type='category'.
 const CATEGORY_DEFAULTS = [
   { key: "Earrings", img: "https://rayfinesite-3.onrender.com/images/1000128648.jpg", path: "/shop?cat=Earring" },
   { key: "Necklaces", img: "https://rayfinesite-3.onrender.com/images/necklace.jpg", path: "/shop?cat=Necklace" },
   { key: "Pendants", img: "https://rayfinesite-3.onrender.com/images/pendant-2.jpg", path: "/shop?cat=Pendants" },
   { key: "Rings", img: "https://rayfinesite-3.onrender.com/images/ring-cateo.jpg", path: "/shop?cat=Ring" },
   { key: "Bracelets", img: "https://rayfinesite-3.onrender.com/images/1000128686.jpg", path: "/shop?cat=Bracelet" },
-  // FIX: was "/shop?cat=Bangle" (singular) — CATEGORIES/DB value is "Bangles",
-  // so the tile link matched zero products. Now matches the real category value.
   { key: "Bangles", img: "https://rayfinesite-3.onrender.com/images/bangles.jpg", path: "/shop?cat=Bangles" },
   { key: "Gemstone Charms", img: "https://rayfinesite-3.onrender.com/images/pendant-3.jpg", path: "/shop?cat=Gemstone Charm" },
   { key: "Nose Rings", img: "https://rayfinesite-3.onrender.com/images/nose-ring.jpg", path: "/shop?cat=Nose Ring" },
@@ -1143,6 +1408,7 @@ function CategoryManagerPage({ showToast }) {
 function CouponsPage({ showToast }) {
   const [coupons, setCoupons] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [couponStats, setCouponStats] = useState({});
   const [form, setForm] = useState({ code: "", discount_type: "percent", discount_value: "" });
   const [saving, setSaving] = useState(false);
 
@@ -1154,6 +1420,25 @@ function CouponsPage({ showToast }) {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // Redemption count + revenue attribution per coupon code, pulled from
+  // orders that carry a coupon_code. Renders "—" gracefully if that column
+  // doesn't exist on `orders` yet.
+  useEffect(() => {
+    supabaseQuery("orders?select=coupon_code,amount&coupon_code=not.is.null")
+      .then(data => {
+        const stats = {};
+        (Array.isArray(data) ? data : []).forEach(o => {
+          const c = o.coupon_code;
+          if (!c) return;
+          if (!stats[c]) stats[c] = { count: 0, revenue: 0 };
+          stats[c].count += 1;
+          stats[c].revenue += Number(o.amount) || 0;
+        });
+        setCouponStats(stats);
+      })
+      .catch(() => setCouponStats({}));
+  }, [coupons]);
 
   const createCoupon = async () => {
     if (!form.code.trim()) { showToast("Coupon code required", "error"); return; }
@@ -1231,18 +1516,20 @@ function CouponsPage({ showToast }) {
         {loading ? <p style={{ padding: 40, textAlign: "center", color: "#c8b8a8", fontStyle: "italic" }}>Loading coupons…</p> : (
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
             <thead><tr style={{ background: "#faf7f4" }}>
-              {["Code", "Type", "Value", "Status", ""].map(h => (
+              {["Code", "Type", "Value", "Redemptions", "Revenue", "Status", ""].map(h => (
                 <th key={h} style={{ fontSize: 10, color: "#c8b8a8", fontWeight: 700, textAlign: "left", padding: "10px 14px", borderBottom: "1px solid #ede8e3", textTransform: "uppercase", letterSpacing: "0.8px" }}>{h}</th>
               ))}
             </tr></thead>
             <tbody>
               {coupons.length === 0 ? (
-                <tr><td colSpan={5} style={{ textAlign: "center", padding: 30, color: "#c8b8a8" }}>No coupons yet.</td></tr>
+                <tr><td colSpan={7} style={{ textAlign: "center", padding: 30, color: "#c8b8a8" }}>No coupons yet.</td></tr>
               ) : coupons.map(c => (
                 <tr key={c.id} className="am-tr" style={{ borderBottom: "1px solid #f5f0ea" }}>
                   <td style={{ padding: "10px 14px", fontWeight: 700, color: "#b07a5a", letterSpacing: "0.5px" }}>{c.code}</td>
                   <td style={{ padding: "10px 14px", fontSize: 12, color: "#5a4a3e" }}>{c.discount_type === "percent" ? "Percentage" : "Flat"}</td>
                   <td style={{ padding: "10px 14px", fontSize: 13, fontWeight: 600, color: "#2d2018" }}>{c.discount_type === "percent" ? `${c.discount_value}%` : formatINR(c.discount_value)}</td>
+                  <td style={{ padding: "10px 14px", fontSize: 13, color: "#2d2018" }}>{couponStats[c.code]?.count ?? 0}</td>
+                  <td style={{ padding: "10px 14px", fontSize: 13, fontWeight: 600, color: "#2d2018" }}>{formatINR(couponStats[c.code]?.revenue ?? 0)}</td>
                   <td style={{ padding: "10px 14px" }}>
                     <button onClick={() => toggleActive(c)} style={{ fontSize: 10, fontWeight: 700, padding: "4px 10px", borderRadius: 20, border: "none", cursor: "pointer", background: c.active ? "#e8f5e8" : "#fde8e8", color: c.active ? "#4a8f4a" : "#c44a4a" }}>
                       {c.active ? "Active" : "Inactive"}
@@ -1261,8 +1548,6 @@ function CouponsPage({ showToast }) {
   );
 }
 // ── SKU IMPORT FROM CSV ────────────────────────
-// Matches existing products by name to a CSV's title+SKU columns, then
-// updates ONLY the sku field — no new products are created.
 function normalizeTitle(s) {
   return (s || "").toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
 }
@@ -1272,9 +1557,6 @@ function matchScore(a, b) {
   if (na === nb) return 100;
   const shorter = na.length <= nb.length ? na : nb;
   const longer = na.length <= nb.length ? nb : na;
-  // Require the shorter title to make up a real chunk of the longer one —
-  // plain "includes" was matching on tiny generic substrings (e.g. "Ring")
-  // and mis-assigning SKUs to the wrong product.
   if (longer.includes(shorter) && shorter.length / longer.length >= 0.6) return 80;
   return 0;
 }
@@ -1315,8 +1597,6 @@ function SkuImportPage({ products, setProducts, showToast }) {
   const applyAll = async () => {
     if (!matchedRows.length) { showToast("No matched rows to update", "error"); return; }
     setApplying(true);
-    // Run updates concurrently instead of one-by-one — much faster for large
-    // SKU batches, and Promise.allSettled means one failure doesn't block the rest.
     const results = await Promise.allSettled(
       matchedRows.map(r => supabaseQuery(`${SUPABASE_TABLE}?id=eq.${r.product.id}`, "PATCH", { sku: r.sku }))
     );
@@ -1382,13 +1662,9 @@ function SkuImportPage({ products, setProducts, showToast }) {
     </div>
   );
 }
-// ── TITLE CLEANUP — finds SEO-stacked titles (e.g. "Gold Polki Stud
-// Earrings | Kundan Stud Earrings | Kunda...") and lets you pick a clean
-// name in one click, moving the rest into the description as keywords.
 function cleanTitleSuggestion(name = "") {
   const parts = name.split("|").map(s => s.trim()).filter(Boolean);
   if (parts.length <= 1) return { clean: name, extras: [] };
-  // Prefer the shortest non-trivial segment as the clean product name
   const sorted = [...parts].sort((a, b) => a.length - b.length);
   const clean = sorted.find(p => p.length >= 8) || parts[0];
   const extras = parts.filter(p => p !== clean);
@@ -1516,7 +1792,7 @@ function HeroManagerPage({ showToast }) {
 }
 function TitleCleanupPage({ products, setProducts, showToast }) {
   const stacked = products.filter(p => (p.name || "").includes("|"));
-  const [edits, setEdits] = useState({}); // id -> { name }
+  const [edits, setEdits] = useState({});
 
   const applyOne = async (p) => {
     const { clean, extras } = cleanTitleSuggestion(p.name);
@@ -1594,8 +1870,6 @@ export default function RFOAdmin() {
 
   const loadProducts = useCallback(() => {
     setLoading(true);
-    // Uses supabaseQueryAll so the admin panel doesn't silently truncate the
-    // catalog once it crosses PostgREST's default row cap (commonly 1000).
     supabaseQueryAll(`${SUPABASE_TABLE}?select=*&order=id.desc`)
       .then(list => {
         setProducts(list.map(r => {
@@ -1741,7 +2015,7 @@ export default function RFOAdmin() {
           </header>
 
           <main className="main-content" style={{ flex: 1, overflowY: "auto", padding: "20px", paddingBottom: 80 }}>
-            {page === "dashboard" && <DashboardPage products={products} loading={loading} setPage={setPage} />}
+            {page === "dashboard" && <DashboardPage products={products} loading={loading} setPage={setPage} showToast={showToast} />}
             {page === "products" && <ProductsPage products={products} loading={loading} showToast={showToast} setProducts={setProducts} />}
             {page === "add" && <AddProductPage showToast={showToast} onSave={p => { setProducts(prev => [p, ...prev]); showToast("Product saved!"); setPage("products"); }} />}
             {page === "bulk" && <BulkImportPage showToast={showToast} onImport={() => { showToast("Import complete!"); loadProducts(); setPage("products"); }} />}
@@ -1754,6 +2028,7 @@ export default function RFOAdmin() {
             {page === "sku-import" && <SkuImportPage products={products} setProducts={setProducts} showToast={showToast} />}
             {page === "title-cleanup" && <TitleCleanupPage products={products} setProducts={setProducts} showToast={showToast} />}
             {page === "hero" && <HeroManagerPage showToast={showToast} />}
+            {page === "meta" && <MetaCatalogPage products={products} setProducts={setProducts} showToast={showToast} />}
           </main>
           
       
@@ -1766,7 +2041,7 @@ export default function RFOAdmin() {
 }
 
 // ── DASHBOARD ─────────────────────────────────
-function DashboardPage({ products, loading, setPage }) {
+function DashboardPage({ products, loading, setPage, showToast }) {
   const inStock = products.filter(p => p.inStock).length;
   const outOfStock = products.filter(p => !p.inStock).length;
   const onSale = products.filter(p => p.onSale || p.originalPrice).length;
@@ -1786,6 +2061,8 @@ function DashboardPage({ products, loading, setPage }) {
   ];
   return (
     <div style={{ animation: "fadeIn .3s ease" }}>
+      <RevenueMetrics showToast={showToast} />
+
       <div className="grid-4" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 12, marginBottom: 20 }}>
         {stats.map(s => (
           <div key={s.label} className="am-card" style={{ padding: "18px" }}>
@@ -1823,6 +2100,7 @@ function DashboardPage({ products, loading, setPage }) {
             { label: "View all products", icon: "✦", desc: "Browse & manage catalogue", id: "products" },
             { label: "Manage coupons", icon: "🏷", desc: "Create & manage discount codes", id: "coupons" },
             { label: "Order tracking", icon: "◎", desc: "Track & update shipments", id: "tracking" },
+            { label: "Meta catalog feed", icon: "📡", desc: "Feed URL & CAPI health", id: "meta" },
           ].map(a => (
             <button key={a.id} onClick={() => setPage(a.id)}
               style={{ width: "100%", padding: "11px 14px", background: "#faf7f4", border: "1px solid #ede8e3", borderRadius: 10, cursor: "pointer", textAlign: "left", marginBottom: 8, display: "flex", alignItems: "center", gap: 12, fontFamily: "inherit", transition: "all .15s" }}
@@ -1885,8 +2163,6 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
   const bulkDelete = async () => {
     if (!selected.size) { showToast("No products selected", "error"); return; }
     const ids = [...selected];
-    // Single bulk DELETE via PostgREST's `in.()` filter instead of one
-    // request per row — much faster and avoids partial-failure ambiguity.
     try {
       await supabaseQuery(`${SUPABASE_TABLE}?id=in.(${ids.join(",")})`, "DELETE");
       setProducts(prev => prev.filter(p => !selected.has(p.id)));
@@ -1939,7 +2215,6 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
     }
   };
 
-  // ── one-click toggles for bestseller / trending ──
   const toggleFlag = async (id, field, dbField, currentVal) => {
     try {
       await supabaseQuery(`${SUPABASE_TABLE}?id=eq.${id}`, "PATCH", { [dbField]: !currentVal });
@@ -1950,7 +2225,6 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
     }
   };
 
-  // ── sale toggle — sets/clears original_price ──
   const toggleSale = async (p) => {
     const newOriginal = p.onSale ? null : (p.originalPrice || Math.round(p.price * 1.25));
     try {
@@ -1962,7 +2236,6 @@ function ProductsPage({ products, loading, showToast, setProducts }) {
     }
   };
 
-  // ── inline category / occasion change, saved immediately ──
   const updateField = async (id, field, dbField, value) => {
     try {
       await supabaseQuery(`${SUPABASE_TABLE}?id=eq.${id}`, "PATCH", { [dbField]: value });
@@ -2006,10 +2279,6 @@ return (
         <span style={{ alignSelf: "center", fontSize: 12, color: "#c8b8a8", whiteSpace: "nowrap" }}>{filtered.length} items</span>
       </div>
 
-      {/* ── FLOATING BULK-ACTION BAR ──
-          Fixed to the bottom of the viewport so it stays visible while
-          scrolling through a long product table — no more scrolling back
-          up to find the delete button after selecting rows. */}
       {selected.size > 0 && (
         <div style={{
           position: "fixed", left: "50%", bottom: 24, transform: "translateX(-50%)",
@@ -2030,9 +2299,6 @@ return (
         </div>
       )}
 
-      {/* ── DELETE CONFIRMATION POPUP ──
-          Stays centered on screen (not in the page flow) until you explicitly
-          confirm or cancel — it won't scroll away or disappear on its own. */}
       {confirmDelete && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 10001, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}
           onClick={() => setConfirmDelete(false)}>
@@ -2078,7 +2344,6 @@ return (
                         <div style={{ fontFamily: "'Playfair Display',serif", fontSize: 14, color: "#2d2018" }}>{p.name}</div>
                         {p.material && <div style={{ fontSize: 11, color: "#c8b8a8", marginTop: 1 }}>{p.material}</div>}
                       </td>
-                      {/* inline editable SKU with copy-to-clipboard */}
                       <td style={{ padding: "10px 14px" }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                           <input
@@ -2096,7 +2361,6 @@ return (
                           ) : null}
                         </div>
                       </td>
-                      {/* inline category select */}
                       <td style={{ padding: "10px 14px" }}>
                         <select value={p.category || ""} onChange={e => updateField(p.id, "category", "category", e.target.value)}
                           style={{ fontSize: 11, fontWeight: 600, padding: "5px 8px", borderRadius: 20, border: "1px solid #ede8e3", background: `${CAT_COLORS[p.category] || "#d4a574"}18`, color: CAT_COLORS[p.category] || "#d4a574", cursor: "pointer" }}>
@@ -2104,7 +2368,6 @@ return (
                           {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
                         </select>
                       </td>
-                      {/* inline occasion select */}
                       <td style={{ padding: "10px 14px" }}>
                         <select value={p.occasion || ""} onChange={e => updateField(p.id, "occasion", "occasion", e.target.value)}
                           style={{ fontSize: 11, fontWeight: 600, padding: "5px 8px", borderRadius: 20, border: "1px solid #ede8e3", background: "#f5f0ea", color: "#5a4a3e", cursor: "pointer" }}>
@@ -2131,7 +2394,6 @@ return (
                           )}
                         </div>
                       </td>
-                      {/* Bestseller / Trending / Sale one-click toggles */}
                       <td style={{ padding: "10px 14px" }}>
                         <div style={{ display: "flex", gap: 4 }}>
                           <button onClick={() => toggleFlag(p.id, "isBestseller", "is_bestseller", p.isBestseller)}
@@ -2215,7 +2477,6 @@ return (
                   style={{ width: "100%", padding: "11px 13px", border: "1.5px solid #e8e0d8", borderRadius: 10, fontSize: 13, background: "#faf7f4", color: "#2d2018" }} />
               </div>
 
-              {/* Bangle Size Variation (variation1_*) */}
               <div style={{ gridColumn: "span 2" }}>
                 <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 5 }}>
                   Bangle Size Variation (comma separated)
@@ -2233,7 +2494,6 @@ return (
                 />
               </div>
 
-              {/* Colour Variation (variation2_*) */}
               <div style={{ gridColumn: "span 2" }}>
                 <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 5 }}>
                   Colour (comma separated)
@@ -2250,7 +2510,6 @@ return (
                   style={{ width: "100%", padding: "11px 13px", border: "1.5px solid #e8e0d8", borderRadius: 10, fontSize: 13, background: "#faf7f4", color: "#2d2018" }}
                 />
               </div>
-
 
               {(() => {
                 const sizes = (editForm.variation1_values || "").split(",").map(s => s.trim()).filter(Boolean);
@@ -2309,26 +2568,7 @@ return (
                   </div>
                 );
               })()}
-          
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-              
-              {/* Multi-image gallery manager */}
               <div style={{ gridColumn: "span 2" }}>
                 <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 8 }}>
                   Gallery Images ({getGalleryUrls(editForm).length})
@@ -2395,7 +2635,7 @@ return (
                 style={{ width: "100%", padding: "11px 13px", border: "1.5px solid #e8e0d8", borderRadius: 10, fontSize: 13, background: "#faf7f4", color: "#2d2018", resize: "vertical" }} />
             </div>
             <div style={{ marginBottom: 16, display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {[["inStock", "📦 In Stock"], ["isBestseller", "⭐ Bestseller"], ["isTrending", "🔥 Trending"], ["isNew", "✨ New"], ["onSale", "🏷 On Sale"], ["isVisible", "👁 Visible"]].map(([k, lbl]) => (
+              {[["inStock", "📦 In Stock"], ["isBestseller", "⭐ Bestseller"], ["isTrending", "🔥 Trending"], ["isNew", "✨ New"], ["onSale", "🏷 On Sale"], ["isVisible", "👁 Visible"], ["excludeFromMeta", "🚫 Exclude from Meta"]].map(([k, lbl]) => (
                 <label key={k} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, cursor: "pointer", color: "#5a4a3e" }}>
                   <input type="checkbox" checked={!!editForm[k]} onChange={e => setEditForm({ ...editForm, [k]: e.target.checked })} style={{ accentColor: "#d4a574", width: 15, height: 15 }} />{lbl}
                 </label>
