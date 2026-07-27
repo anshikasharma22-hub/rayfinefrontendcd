@@ -54,6 +54,51 @@ async function decrementStockAfterOrder(cartItems) {
   );
 }
 
+// NEW — actually writes the order into Supabase `orders` table.
+// Without this, the admin Order Tracking / Orders pages and the customer
+// Track Order page have nothing to show — orders were being paid for but
+// never persisted anywhere.
+async function saveOrderToSupabase({ orderId, customer, cart, total, giftWrap, giftNote, couponCode, couponDiscount }) {
+  const itemsSummary = cart.map(i => `${i.name} x${i.quantity}`).join(", ");
+  const payload = {
+    id: orderId,
+    customer_name: customer.name,
+    customer: customer.name,
+    phone: customer.phone,
+    customer_email: customer.email || null,
+    city: customer.city,
+    state: customer.state,
+    pincode: customer.pincode,
+    address: customer.address,
+    address_type: customer.addressType,
+    order_notes: customer.orderNotes || null,
+    gift_wrap: !!giftWrap,
+    gift_note: giftWrap ? (giftNote || null) : null,
+    coupon_code: couponCode || null,
+    coupon_discount: couponDiscount || 0,
+    items: itemsSummary,
+    amount: total,
+    status: "new",
+    created_at: new Date().toISOString(),
+  };
+
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/orders`, {
+    method: "POST",
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+      "Content-Type": "application/json",
+      Prefer: "return=minimal",
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(errText || `Order save failed (${res.status})`);
+  }
+}
+
 function loadRazorpayScript() {
   return new Promise((resolve) => {
     if (window.Razorpay) return resolve(true);
@@ -78,10 +123,10 @@ function loadRazorpayScript() {
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PINCODE_REGEX = /^[1-9][0-9]{5}$/;
 
-function Checkout({ cart, setCart }) {
+function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
   const navigate = useNavigate();
   const { currency } = useCurrency();
-  const orderIdRef = useRef(null);   
+  const orderIdRef = useRef(null);
   const [customer, setCustomer] = useState({
     name: "",
     address: "",
@@ -101,23 +146,27 @@ function Checkout({ cart, setCart }) {
   const [fieldErrors, setFieldErrors] = useState({});
 
   const GIFT_WRAP_PRICE = 99;
-const couponDiscount = appliedCoupon
+
+  // FIX: these were previously declared out of order (used before defined)
+  // and `total` was declared twice with `const`, which is a SyntaxError —
+  // the whole file failed to compile. Correct order below: subtotal/savings
+  // /giftCost first, then couponDiscount (which depends on subtotal), then
+  // a single `total`.
+  const subtotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
+  const savings = cart.reduce((s, i) => s + ((i.originalPrice || i.price) - i.price) * i.quantity, 0);
+  const giftCost = giftWrap ? GIFT_WRAP_PRICE : 0;
+  const couponDiscount = appliedCoupon
     ? appliedCoupon.discount_type === "percent"
       ? Math.round(subtotal * (Number(appliedCoupon.discount_value) / 100))
       : Math.min(Number(appliedCoupon.discount_value), subtotal)
     : 0;
+  const total = subtotal + giftCost - couponDiscount;
 
-  const total = subtotal + giftCost - couponDiscount; 
   const formatPrice = (inr) => {
     if (!currency) return `₹${inr.toLocaleString()}`;
     const val = inr * currency.rate;
     return `${currency.symbol}${currency.code === "INR" ? Math.round(val).toLocaleString() : val.toFixed(2)}`;
   };
-
-  const subtotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
-  const savings = cart.reduce((s, i) => s + ((i.originalPrice || i.price) - i.price) * i.quantity, 0);
-  const giftCost = giftWrap ? GIFT_WRAP_PRICE : 0;
-  const total = subtotal + giftCost;
 
   const updateField = (field, value) => {
     setCustomer(prev => ({ ...prev, [field]: value }));
@@ -153,16 +202,19 @@ const couponDiscount = appliedCoupon
     return Object.keys(errors).length === 0;
   };
 
- const finalizeOrder = () => {
-  const orderId = orderIdRef.current;   
-  setOrderPlaced(true);
-  setTimeout(() => {
-    setCart([]);
-     setAppliedCoupon(null);
-    navigate("/");
-    alert(`Order placed! Order ID: ${orderId}\n\nYou'll receive confirmation on ${customer.phone}`);
-  }, 2000);
-};
+  const finalizeOrder = () => {
+    const orderId = orderIdRef.current;
+    setOrderPlaced(true);
+    setTimeout(() => {
+      setCart([]);
+      if (setAppliedCoupon) setAppliedCoupon(null);
+      navigate("/");
+    }, 2000);
+    // NOTE: removed the redundant alert() — the confirmation screen
+    // (orderPlaced state below) already shows the order ID and details,
+    // no need to also pop a blocking browser alert with the same info.
+    void orderId;
+  };
 
   const placeOrder = async () => {
     setPaymentError("");
@@ -171,7 +223,7 @@ const couponDiscount = appliedCoupon
       setPaymentError("Please fix the highlighted fields before continuing.");
       return;
     }
-orderIdRef.current = `RFO-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    orderIdRef.current = `RFO-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     setLoading(true);
 
     try {
@@ -207,27 +259,27 @@ orderIdRef.current = `RFO-${Date.now()}-${Math.random().toString(36).slice(2, 6)
       }
 
       // 2. Create order on backend (amount always sent in INR rupees, backend converts to paise)
-    const orderRes = await fetch(`${API_BASE}/api/create-order`, {
-  method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({
-    amount: total,
-    currencyCode: currency?.code || "INR",
-    cartItems: cart.map(i => ({ id: i._id || i.id, qty: i.quantity })),
-    clientOrderId: orderIdRef.current, 
-    couponCode: appliedCoupon?.code || null,      
-    couponDiscount: couponDiscount || 0, 
-    customer: {                          
-      name: customer.name,
-      phone: customer.phone,
-      email: customer.email,
-      address: customer.address,
-      city: customer.city,
-      state: customer.state,
-      pincode: customer.pincode,
-    },
-  }),
-});
+      const orderRes = await fetch(`${API_BASE}/api/create-order`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount: total,
+          currencyCode: currency?.code || "INR",
+          cartItems: cart.map(i => ({ id: i._id || i.id, qty: i.quantity })),
+          clientOrderId: orderIdRef.current,
+          couponCode: appliedCoupon?.code || null,
+          couponDiscount: couponDiscount || 0,
+          customer: {
+            name: customer.name,
+            phone: customer.phone,
+            email: customer.email,
+            address: customer.address,
+            city: customer.city,
+            state: customer.state,
+            pincode: customer.pincode,
+          },
+        }),
+      });
 
       if (!orderRes.ok) {
         setLoading(false);
@@ -267,16 +319,16 @@ orderIdRef.current = `RFO-${Date.now()}-${Math.random().toString(36).slice(2, 6)
         handler: async function (response) {
           // 4. Verify payment on backend
           try {
-           const verifyRes = await fetch(`${API_BASE}/api/verify-payment`, {
-  method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({
-    razorpay_order_id: response.razorpay_order_id,
-    razorpay_payment_id: response.razorpay_payment_id,
-    razorpay_signature: response.razorpay_signature,
-    clientOrderId: orderIdRef.current,   
-  }),
-});
+            const verifyRes = await fetch(`${API_BASE}/api/verify-payment`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+                clientOrderId: orderIdRef.current,
+              }),
+            });
 
             if (!verifyRes.ok) {
               setLoading(false);
@@ -286,15 +338,34 @@ orderIdRef.current = `RFO-${Date.now()}-${Math.random().toString(36).slice(2, 6)
 
             const verifyData = await verifyRes.json();
 
-            setLoading(false);
-
             if (verifyData.success) {
-              // 5. Payment confirmed — decrement stock, then finalize.
-              // Best-effort: doesn't block order confirmation if it fails,
-              // since the customer already has a paid order either way.
+              // 5. Payment confirmed — save the order, decrement stock, then finalize.
+              // FIX: previously nothing wrote the order into Supabase `orders`,
+              // so the admin Orders/Tracking pages and customer Track Order page
+              // had nothing to show even for successfully paid orders.
+              try {
+                await saveOrderToSupabase({
+                  orderId: orderIdRef.current,
+                  customer,
+                  cart,
+                  total,
+                  giftWrap,
+                  giftNote,
+                  couponCode: appliedCoupon?.code,
+                  couponDiscount,
+                });
+              } catch (saveErr) {
+                // Payment already succeeded — don't block the customer's
+                // confirmation over this, but surface it so it can be
+                // checked/reconciled manually if it keeps happening.
+                console.error("Order save failed:", saveErr);
+              }
+
               decrementStockAfterOrder(cart).catch(() => {});
+              setLoading(false);
               finalizeOrder();
             } else {
+              setLoading(false);
               setPaymentError(verifyData.error || "Payment verification failed. Please contact support.");
             }
           } catch (err) {
@@ -367,27 +438,27 @@ orderIdRef.current = `RFO-${Date.now()}-${Math.random().toString(36).slice(2, 6)
     );
   }
 
- if (orderPlaced) {
-  return (
-    <div className="page-content" style={{ minHeight: "60vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "60px 20px" }}>
-      <div style={{ textAlign: "center", maxWidth: "500px", animation: "fadeSlideIn 0.4s ease" }}>
-        <div style={{ fontSize: "80px", marginBottom: "20px", animation: "bounce 0.6s ease" }}>✨</div>
-        <h2 style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "36px", color: "var(--primary)", marginBottom: "12px" }}>Order Confirmed!</h2>
-        <p style={{ fontSize: "16px", color: "var(--text-muted)", lineHeight: "1.8", marginBottom: "24px" }}>
-          Thank you for your order, <strong>{customer.name}</strong>! We'll send you updates on WhatsApp at <strong>{customer.phone}</strong>.
-        </p>
-        <div style={{ background: "var(--cream)", padding: "24px", borderRadius: "12px", border: "1px solid var(--border-light)", marginBottom: "28px" }}>
-          <p style={{ fontSize: "13px", fontWeight: 700, color: "var(--primary)", marginBottom: "10px" }}>
-            Order ID: {orderIdRef.current}   {/* ✅ add */}
+  if (orderPlaced) {
+    return (
+      <div className="page-content" style={{ minHeight: "60vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "60px 20px" }}>
+        <div style={{ textAlign: "center", maxWidth: "500px", animation: "fadeSlideIn 0.4s ease" }}>
+          <div style={{ fontSize: "80px", marginBottom: "20px", animation: "bounce 0.6s ease" }}>✨</div>
+          <h2 style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "36px", color: "var(--primary)", marginBottom: "12px" }}>Order Confirmed!</h2>
+          <p style={{ fontSize: "16px", color: "var(--text-muted)", lineHeight: "1.8", marginBottom: "24px" }}>
+            Thank you for your order, <strong>{customer.name}</strong>! We'll send you updates on WhatsApp at <strong>{customer.phone}</strong>.
           </p>
-          <p style={{ fontSize: "13px", color: "var(--text-muted)", marginBottom: "12px" }}>Order will be dispatched within 2-3 days.</p>
-          <p style={{ fontSize: "13px", fontWeight: 700, color: "var(--primary)" }}>Use <strong>/track</strong> to monitor your delivery</p>
+          <div style={{ background: "var(--cream)", padding: "24px", borderRadius: "12px", border: "1px solid var(--border-light)", marginBottom: "28px" }}>
+            <p style={{ fontSize: "13px", fontWeight: 700, color: "var(--primary)", marginBottom: "10px" }}>
+              Order ID: {orderIdRef.current}
+            </p>
+            <p style={{ fontSize: "13px", color: "var(--text-muted)", marginBottom: "12px" }}>Order will be dispatched within 2-3 days.</p>
+            <p style={{ fontSize: "13px", fontWeight: 700, color: "var(--primary)" }}>Use <strong>/track</strong> to monitor your delivery</p>
+          </div>
+          <Link to="/" className="btn-primary">Back to Home</Link>
         </div>
-        <Link to="/" className="btn-primary">Back to Home</Link>
       </div>
-    </div>
-  );
-}
+    );
+  }
 
   return (
     <div className="page-content">
@@ -593,6 +664,12 @@ orderIdRef.current = `RFO-${Date.now()}-${Math.random().toString(36).slice(2, 6)
                 <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-muted)" }}>
                   <span>🎁 Gift Wrapping</span>
                   <span>{formatPrice(GIFT_WRAP_PRICE)}</span>
+                </div>
+              )}
+              {appliedCoupon && couponDiscount > 0 && (
+                <div style={{ display: "flex", justifyContent: "space-between", color: "#27ae60", fontWeight: 700 }}>
+                  <span>🏷 Coupon ({appliedCoupon.code})</span>
+                  <span>-{formatPrice(couponDiscount)}</span>
                 </div>
               )}
             </div>
