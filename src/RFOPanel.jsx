@@ -34,6 +34,7 @@ const PRODUCT_COLUMNS = [
   "variation2_type",
   "variation2_name",
   "variation2_values",
+  "variant_sku",
 
   "material",
   "occasion",
@@ -90,6 +91,7 @@ function toDbRow(p) {
     in_stock: p.inStock,
     stock: Math.max(0, p.stock || 0),
  variant_stock: JSON.stringify(p.variantStock || {}),
+    variant_sku: JSON.stringify(p.variantSku || {}),
     sku: p.sku || "",
 
     variants: Array.isArray(p.variants)
@@ -170,6 +172,9 @@ function fromDbRow(r) {
     inStock: r.in_stock && stockVal > 0,
     stock: stockVal,
 variantStock: parseVariantStock(r.variant_stock),
+
+variantSku: parseVariantStock(r.variant_sku),
+    
     isBestseller: !!r.is_bestseller,
     isTrending: !!r.is_trending,
     isNew: !!r.is_new,
@@ -3053,63 +3058,97 @@ return (
                 />
               </div>
 
-              {(() => {
-                const sizes = (editForm.variation1_values || "").split(",").map(s => s.trim()).filter(Boolean);
-                const colours = (editForm.variation2_values || "").split(",").map(c => c.trim()).filter(Boolean);
-                if (!sizes.length && !colours.length) return null;
-                const rows = sizes.length ? sizes : ["Default"];
-                const cols = colours.length ? colours : ["Default"];
-                const vs = editForm.variantStock || {};
+             {(() => {
+  const sizes = (editForm.variation1_values || "").split(",").map(s => s.trim()).filter(Boolean);
+  const colours = (editForm.variation2_values || "").split(",").map(c => c.trim()).filter(Boolean);
+  if (!sizes.length && !colours.length) return null;
+  const rows = sizes.length ? sizes : ["Default"];
+  const cols = colours.length ? colours : ["Default"];
+  const vs = editForm.variantStock || {};
+  const vsku = editForm.variantSku || {};
 
-                const setQty = (size, colour, val) => {
+  const setQty = (size, colour, val) => {
+    const key = `${size}|${colour}`;
+    const newVs = { ...vs, [key]: Math.max(0, parseInt(val) || 0) };
+    const total = sumVariantStock(newVs);
+    setEditForm(prev => ({ ...prev, variantStock: newVs, stock: total, inStock: total > 0 }));
+  };
+
+  const setSku = (size, colour, val) => {
+    const key = `${size}|${colour}`;
+    setEditForm(prev => ({ ...prev, variantSku: { ...vsku, [key]: val.toUpperCase() } }));
+  };
+
+  const autoFillSkus = () => {
+    const newSku = { ...vsku };
+    rows.forEach(size => cols.forEach(colour => {
+      const key = `${size}|${colour}`;
+      if (!newSku[key]) {
+        const suffix = `${size}-${colour}`.replace(/[^a-zA-Z0-9]/g, "").slice(0, 6).toUpperCase();
+        newSku[key] = `${generateSKU(editForm.category).split("-")[0]}-${suffix}`;
+      }
+    }));
+    setEditForm(prev => ({ ...prev, variantSku: newSku }));
+  };
+
+  return (
+    <div style={{ gridColumn: "span 2" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+        <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px" }}>
+          Stock &amp; SKU per Size × Colour
+        </label>
+        <button type="button" onClick={autoFillSkus}
+          style={{ fontSize: 10, fontWeight: 700, padding: "5px 10px", borderRadius: 6, border: "1px solid #d4a574", background: "#fdf5ee", color: "#b07a5a", cursor: "pointer" }}>
+          ↻ Auto-fill empty SKUs
+        </button>
+      </div>
+      <div style={{ overflowX: "auto", border: "1px solid #ede8e3", borderRadius: 10 }}>
+        <table style={{ borderCollapse: "collapse", fontSize: 12, width: "100%" }}>
+          <thead>
+            <tr style={{ background: "#faf7f4" }}>
+              <th style={{ padding: "8px 10px", fontSize: 10, color: "#c8b8a8", textAlign: "left" }}>Size ↓ / Colour →</th>
+              {cols.map(c => (
+                <th key={c} style={{ padding: "8px 10px", fontSize: 11, color: "#5a4a3e", fontWeight: 700, whiteSpace: "nowrap" }}>{c}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(size => (
+              <tr key={size} style={{ borderTop: "1px solid #f5f0ea" }}>
+                <td style={{ fontWeight: 700, fontSize: 12, color: "#b07a5a", padding: "6px 10px", whiteSpace: "nowrap" }}>{size}</td>
+                {cols.map(colour => {
                   const key = `${size}|${colour}`;
-                  const newVs = { ...vs, [key]: Math.max(0, parseInt(val) || 0) };
-                  const total = sumVariantStock(newVs);
-                  setEditForm(prev => ({ ...prev, variantStock: newVs, stock: total, inStock: total > 0 }));
-                };
-
-                return (
-                  <div style={{ gridColumn: "span 2" }}>
-                    <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 8 }}>
-                      Stock per Size × Colour
-                    </label>
-                    <div style={{ overflowX: "auto", border: "1px solid #ede8e3", borderRadius: 10 }}>
-                      <table style={{ borderCollapse: "collapse", fontSize: 12, width: "100%" }}>
-                        <thead>
-                          <tr style={{ background: "#faf7f4" }}>
-                            <th style={{ padding: "8px 10px", fontSize: 10, color: "#c8b8a8", textAlign: "left" }}>Size ↓ / Colour →</th>
-                            {cols.map(c => (
-                              <th key={c} style={{ padding: "8px 10px", fontSize: 11, color: "#5a4a3e", fontWeight: 700, whiteSpace: "nowrap" }}>{c}</th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {rows.map(size => (
-                            <tr key={size} style={{ borderTop: "1px solid #f5f0ea" }}>
-                              <td style={{ fontWeight: 700, fontSize: 12, color: "#b07a5a", padding: "6px 10px", whiteSpace: "nowrap" }}>{size}</td>
-                              {cols.map(colour => (
-                                <td key={colour} style={{ padding: "4px 6px" }}>
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    value={vs[`${size}|${colour}`] ?? ""}
-                                    placeholder="0"
-                                    onChange={e => setQty(size, colour, e.target.value)}
-                                    style={{ width: 60, padding: "5px 7px", border: "1.5px solid #e8e0d8", borderRadius: 6, fontSize: 12, background: "#fff", color: "#2d2018" }}
-                                  />
-                                </td>
-                              ))}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                    <p style={{ fontSize: 11, color: "#b07a5a", fontWeight: 600, marginTop: 6 }}>
-                      Total stock (auto-calculated): {sumVariantStock(vs)} pieces
-                    </p>
-                  </div>
-                );
-              })()}
+                  return (
+                    <td key={colour} style={{ padding: "4px 6px" }}>
+                      <input
+                        type="number"
+                        min={0}
+                        value={vs[key] ?? ""}
+                        placeholder="Qty"
+                        onChange={e => setQty(size, colour, e.target.value)}
+                        style={{ width: 70, padding: "5px 7px", border: "1.5px solid #e8e0d8", borderRadius: 6, fontSize: 12, background: "#fff", color: "#2d2018", marginBottom: 4, display: "block" }}
+                      />
+                      <input
+                        type="text"
+                        value={vsku[key] ?? ""}
+                        placeholder="SKU"
+                        onChange={e => setSku(size, colour, e.target.value)}
+                        style={{ width: 70, padding: "4px 6px", border: "1.5px solid #e8e0d8", borderRadius: 6, fontSize: 10, fontFamily: "monospace", fontWeight: 700, background: "#fff", color: "#b07a5a", textTransform: "uppercase" }}
+                      />
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p style={{ fontSize: 11, color: "#b07a5a", fontWeight: 600, marginTop: 6 }}>
+        Total stock (auto-calculated): {sumVariantStock(vs)} pieces
+      </p>
+    </div>
+  );
+})()}
 
               <div style={{ gridColumn: "span 2" }}>
                 <label style={{ fontSize: 11, fontWeight: 700, color: "#b8a898", textTransform: "uppercase", letterSpacing: "0.8px", display: "block", marginBottom: 8 }}>
