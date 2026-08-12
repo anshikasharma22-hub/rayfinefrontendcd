@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useCurrency } from "./App";
 
@@ -7,6 +7,14 @@ const API_BASE = process.env.REACT_APP_API_URL || "https://rayfinesite-3.onrende
 // Same Supabase project used everywhere else in the app.
 const SUPABASE_URL = "https://ajqqaeejotlghgilgajy.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFqcXFhZWVqb3RsZ2hnaWxnYWp5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjU2MTUsImV4cCI6MjA5NTY0MTYxNX0.fZ1MmCpMiQnwu7HsaK3zP4HXjxrLK6JseEZSUvIkreY";
+
+// Stripe publishable key — set this in your .env as REACT_APP_STRIPE_PUBLISHABLE_KEY
+const STRIPE_PUBLISHABLE_KEY = process.env.REACT_APP_STRIPE_PUBLISHABLE_KEY || "";
+
+// localStorage key used to survive the full-page redirect to Stripe's
+// hosted checkout page and back (Razorpay stays in-page via a modal so it
+// doesn't need this, but Stripe Checkout navigates away from the site).
+const PENDING_ORDER_KEY = "rf_pending_stripe_order";
 
 // Checks the LATEST stock straight from Supabase (not the possibly-stale
 // numbers already sitting in the cart) — catches the case where stock
@@ -31,7 +39,8 @@ async function fetchLatestStock(ids) {
 // NOTE: this runs client-side after payment verification. For airtight
 // concurrency safety (two customers buying the last piece at the same
 // second), this decrement should ideally happen atomically on the backend
-// inside /api/verify-payment instead — flagging as a good next step.
+// inside /api/verify-payment / /api/verify-stripe-session instead —
+// flagging as a good next step.
 async function decrementStockAfterOrder(cartItems) {
   await Promise.allSettled(
     cartItems.map(async (item) => {
@@ -54,11 +63,11 @@ async function decrementStockAfterOrder(cartItems) {
   );
 }
 
-// NEW — actually writes the order into Supabase `orders` table.
+// Writes the order into Supabase `orders` table.
 // Without this, the admin Order Tracking / Orders pages and the customer
 // Track Order page have nothing to show — orders were being paid for but
 // never persisted anywhere.
-async function saveOrderToSupabase({ orderId, customer, cart, total, giftWrap, giftNote, couponCode, couponDiscount }) {
+async function saveOrderToSupabase({ orderId, customer, cart, total, giftWrap, giftNote, couponCode, couponDiscount, paymentMethod }) {
   const itemsSummary = cart.map(i => `${i.name} x${i.quantity}`).join(", ");
   const payload = {
     id: orderId,
@@ -78,6 +87,7 @@ async function saveOrderToSupabase({ orderId, customer, cart, total, giftWrap, g
     coupon_discount: couponDiscount || 0,
     items: itemsSummary,
     amount: total,
+    payment_method: paymentMethod || "razorpay",
     status: "new",
     created_at: new Date().toISOString(),
   };
@@ -120,6 +130,27 @@ function loadRazorpayScript() {
   });
 }
 
+// Loads Stripe.js v3 the same lazy way Razorpay's script is loaded above.
+function loadStripeScript() {
+  return new Promise((resolve) => {
+    if (window.Stripe) return resolve(true);
+
+    const existingScript = document.getElementById("stripe-checkout-script");
+    if (existingScript) {
+      existingScript.onload = () => resolve(true);
+      existingScript.onerror = () => resolve(false);
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.id = "stripe-checkout-script";
+    script.src = "https://js.stripe.com/v3/";
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PINCODE_REGEX = /^[1-9][0-9]{5}$/;
 
@@ -145,13 +176,23 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
   const [paymentError, setPaymentError] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
 
+  // NEW — which gateway the customer wants to pay with.
+  // Defaults to Stripe for non-INR currencies (international customers),
+  // Razorpay for INR. Customer can still switch manually.
+  const isInternational = !!currency && currency.code !== "INR";
+  const [paymentMethod, setPaymentMethod] = useState(isInternational ? "stripe" : "razorpay");
+
+  // Keep paymentMethod in sync if the currency changes (e.g. user switches
+  // the currency selector) but only before they've started paying.
+  useEffect(() => {
+    if (!loading) {
+      setPaymentMethod(currency && currency.code !== "INR" ? "stripe" : "razorpay");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currency?.code]);
+
   const GIFT_WRAP_PRICE = 99;
 
-  // FIX: these were previously declared out of order (used before defined)
-  // and `total` was declared twice with `const`, which is a SyntaxError —
-  // the whole file failed to compile. Correct order below: subtotal/savings
-  // /giftCost first, then couponDiscount (which depends on subtotal), then
-  // a single `total`.
   const subtotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
   const savings = cart.reduce((s, i) => s + ((i.originalPrice || i.price) - i.price) * i.quantity, 0);
   const giftCost = giftWrap ? GIFT_WRAP_PRICE : 0;
@@ -210,10 +251,303 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
       if (setAppliedCoupon) setAppliedCoupon(null);
       navigate("/");
     }, 2000);
-    // NOTE: removed the redundant alert() — the confirmation screen
-    // (orderPlaced state below) already shows the order ID and details,
-    // no need to also pop a blocking browser alert with the same info.
     void orderId;
+  };
+
+  // ---- Stripe: resume flow after redirect back from Stripe Checkout ----
+  // Stripe Checkout is a hosted page, so unlike Razorpay's modal, the
+  // browser fully navigates away and back. We stash the order details in
+  // localStorage before redirecting, then pick them back up here using
+  // the ?stripe=success&session_id=... query params Stripe appends to
+  // your success_url.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const stripeStatus = params.get("stripe");
+    const sessionId = params.get("session_id");
+
+    if (stripeStatus === "cancelled") {
+      setPaymentError("Payment cancelled.");
+      window.history.replaceState({}, "", window.location.pathname);
+      return;
+    }
+
+    if (stripeStatus === "success" && sessionId) {
+      const pendingRaw = localStorage.getItem(PENDING_ORDER_KEY);
+      if (!pendingRaw) {
+        // Nothing to reconcile against — bail out quietly.
+        window.history.replaceState({}, "", window.location.pathname);
+        return;
+      }
+
+      const pending = JSON.parse(pendingRaw);
+      setLoading(true);
+
+      (async () => {
+        try {
+          // Verify the session actually completed on the backend before
+          // trusting it — never finalize an order off the URL alone.
+          const verifyRes = await fetch(`${API_BASE}/api/verify-stripe-session`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ session_id: sessionId, clientOrderId: pending.orderId }),
+          });
+
+          if (!verifyRes.ok) {
+            setLoading(false);
+            setPaymentError("Payment verification failed. Please contact support.");
+            return;
+          }
+
+          const verifyData = await verifyRes.json();
+          if (!verifyData.success) {
+            setLoading(false);
+            setPaymentError(verifyData.error || "Payment verification failed. Please contact support.");
+            return;
+          }
+
+          try {
+            await saveOrderToSupabase({ ...pending, paymentMethod: "stripe" });
+          } catch (saveErr) {
+            console.error("Order save failed:", saveErr);
+          }
+
+          decrementStockAfterOrder(pending.cart).catch(() => {});
+          localStorage.removeItem(PENDING_ORDER_KEY);
+          orderIdRef.current = pending.orderId;
+          setCustomer(pending.customer);
+          setLoading(false);
+          finalizeOrder();
+        } catch (err) {
+          setLoading(false);
+          setPaymentError("Payment verification failed. Please contact support.");
+        } finally {
+          window.history.replaceState({}, "", window.location.pathname);
+        }
+      })();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const payWithRazorpay = async () => {
+    // 1. Load Razorpay checkout script
+    const scriptLoaded = await loadRazorpayScript();
+    if (!scriptLoaded) {
+      setLoading(false);
+      setPaymentError("Could not load payment gateway. Check your internet connection.");
+      return;
+    }
+
+    // 2. Create order on backend (amount always sent in INR rupees, backend converts to paise)
+    const orderRes = await fetch(`${API_BASE}/api/create-order`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        amount: total,
+        currencyCode: currency?.code || "INR",
+        cartItems: cart.map(i => ({ id: i._id || i.id, qty: i.quantity })),
+        clientOrderId: orderIdRef.current,
+        couponCode: appliedCoupon?.code || null,
+        couponDiscount: couponDiscount || 0,
+        customer: {
+          name: customer.name,
+          phone: customer.phone,
+          email: customer.email,
+          address: customer.address,
+          city: customer.city,
+          state: customer.state,
+          pincode: customer.pincode,
+        },
+      }),
+    });
+
+    if (!orderRes.ok) {
+      setLoading(false);
+      setPaymentError("Could not reach the payment server. Please try again.");
+      return;
+    }
+
+    const orderData = await orderRes.json();
+
+    if (!orderData.success) {
+      setLoading(false);
+      setPaymentError(orderData.error || "Could not create payment order.");
+      return;
+    }
+
+    // 3. Open Razorpay checkout modal
+    const options = {
+      key: orderData.key_id,
+      amount: orderData.amount,
+      currency: orderData.currency,
+      name: "Ray Fine Ornates",
+      description: "Handcrafted Jewelry Order",
+      order_id: orderData.id,
+      prefill: {
+        name: customer.name,
+        email: customer.email,
+        contact: customer.phone,
+      },
+      notes: {
+        address: `${customer.address}, ${customer.city}, ${customer.state} - ${customer.pincode}`,
+        addressType: customer.addressType,
+        giftWrap: giftWrap ? "Yes" : "No",
+        giftNote: giftWrap ? giftNote : "",
+        orderNotes: customer.orderNotes,
+      },
+      theme: { color: "#C4607A" },
+      handler: async function (response) {
+        // 4. Verify payment on backend
+        try {
+          const verifyRes = await fetch(`${API_BASE}/api/verify-payment`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+              clientOrderId: orderIdRef.current,
+            }),
+          });
+
+          if (!verifyRes.ok) {
+            setLoading(false);
+            setPaymentError("Payment verification failed. Please contact support.");
+            return;
+          }
+
+          const verifyData = await verifyRes.json();
+
+          if (verifyData.success) {
+            // 5. Payment confirmed — save the order, decrement stock, then finalize.
+            try {
+              await saveOrderToSupabase({
+                orderId: orderIdRef.current,
+                customer,
+                cart,
+                total,
+                giftWrap,
+                giftNote,
+                couponCode: appliedCoupon?.code,
+                couponDiscount,
+                paymentMethod: "razorpay",
+              });
+            } catch (saveErr) {
+              console.error("Order save failed:", saveErr);
+            }
+
+            decrementStockAfterOrder(cart).catch(() => {});
+            setLoading(false);
+            finalizeOrder();
+          } else {
+            setLoading(false);
+            setPaymentError(verifyData.error || "Payment verification failed. Please contact support.");
+          }
+        } catch (err) {
+          setLoading(false);
+          setPaymentError("Payment verification failed. Please contact support.");
+        }
+      },
+      modal: {
+        ondismiss: function () {
+          setLoading(false);
+          setPaymentError("Payment cancelled.");
+        },
+      },
+    };
+
+    const rzp = new window.Razorpay(options);
+    rzp.on("payment.failed", function (response) {
+      setLoading(false);
+      setPaymentError(response.error?.description || "Payment failed. Please try again.");
+    });
+    rzp.open();
+  };
+
+  // NEW — Stripe Checkout flow, used for international customers.
+  // Redirects the browser to Stripe's hosted checkout page and back.
+  const payWithStripe = async () => {
+    if (!STRIPE_PUBLISHABLE_KEY) {
+      setLoading(false);
+      setPaymentError("Stripe is not configured yet. Please contact support.");
+      return;
+    }
+
+    const scriptLoaded = await loadStripeScript();
+    if (!scriptLoaded) {
+      setLoading(false);
+      setPaymentError("Could not load payment gateway. Check your internet connection.");
+      return;
+    }
+
+    // 1. Ask backend to create a Stripe Checkout Session for this order.
+    //    Backend needs a POST /api/create-stripe-session endpoint that:
+    //      - creates a Stripe Checkout Session (mode: "payment")
+    //      - line item amount = total * currency.rate, in the smallest
+    //        currency unit, currency = currency.code.toLowerCase()
+    //      - success_url: `${FRONTEND_URL}/checkout?stripe=success&session_id={CHECKOUT_SESSION_ID}`
+    //      - cancel_url:  `${FRONTEND_URL}/checkout?stripe=cancelled`
+    //      - returns { success: true, id: session.id }
+    const sessionRes = await fetch(`${API_BASE}/api/create-stripe-session`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        amount: total,
+        currencyCode: currency?.code || "USD",
+        cartItems: cart.map(i => ({ id: i._id || i.id, qty: i.quantity })),
+        clientOrderId: orderIdRef.current,
+        couponCode: appliedCoupon?.code || null,
+        couponDiscount: couponDiscount || 0,
+        customer: {
+          name: customer.name,
+          phone: customer.phone,
+          email: customer.email,
+          address: customer.address,
+          city: customer.city,
+          state: customer.state,
+          pincode: customer.pincode,
+        },
+      }),
+    });
+
+    if (!sessionRes.ok) {
+      setLoading(false);
+      setPaymentError("Could not reach the payment server. Please try again.");
+      return;
+    }
+
+    const sessionData = await sessionRes.json();
+    if (!sessionData.success) {
+      setLoading(false);
+      setPaymentError(sessionData.error || "Could not create payment session.");
+      return;
+    }
+
+    // 2. Stash everything needed to finalize the order once the customer
+    //    is redirected back from Stripe (see the useEffect above).
+    localStorage.setItem(
+      PENDING_ORDER_KEY,
+      JSON.stringify({
+        orderId: orderIdRef.current,
+        customer,
+        cart,
+        total,
+        giftWrap,
+        giftNote,
+        couponCode: appliedCoupon?.code,
+        couponDiscount,
+      })
+    );
+
+    // 3. Redirect to Stripe's hosted checkout page.
+    const stripe = window.Stripe(STRIPE_PUBLISHABLE_KEY);
+    const { error } = await stripe.redirectToCheckout({ sessionId: sessionData.id });
+    if (error) {
+      localStorage.removeItem(PENDING_ORDER_KEY);
+      setLoading(false);
+      setPaymentError(error.message || "Could not open Stripe checkout.");
+    }
+    // NOTE: on success there's no more code to run here — the browser
+    // navigates away to Stripe immediately.
   };
 
   const placeOrder = async () => {
@@ -250,143 +584,12 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
         return;
       }
 
-      // 1. Load Razorpay checkout script
-      const scriptLoaded = await loadRazorpayScript();
-      if (!scriptLoaded) {
-        setLoading(false);
-        setPaymentError("Could not load payment gateway. Check your internet connection.");
-        return;
+      // 1. Route to the selected gateway.
+      if (paymentMethod === "stripe") {
+        await payWithStripe();
+      } else {
+        await payWithRazorpay();
       }
-
-      // 2. Create order on backend (amount always sent in INR rupees, backend converts to paise)
-      const orderRes = await fetch(`${API_BASE}/api/create-order`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount: total,
-          currencyCode: currency?.code || "INR",
-          cartItems: cart.map(i => ({ id: i._id || i.id, qty: i.quantity })),
-          clientOrderId: orderIdRef.current,
-          couponCode: appliedCoupon?.code || null,
-          couponDiscount: couponDiscount || 0,
-          customer: {
-            name: customer.name,
-            phone: customer.phone,
-            email: customer.email,
-            address: customer.address,
-            city: customer.city,
-            state: customer.state,
-            pincode: customer.pincode,
-          },
-        }),
-      });
-
-      if (!orderRes.ok) {
-        setLoading(false);
-        setPaymentError("Could not reach the payment server. Please try again.");
-        return;
-      }
-
-      const orderData = await orderRes.json();
-
-      if (!orderData.success) {
-        setLoading(false);
-        setPaymentError(orderData.error || "Could not create payment order.");
-        return;
-      }
-
-      // 3. Open Razorpay checkout modal
-      const options = {
-        key: orderData.key_id,
-        amount: orderData.amount,
-        currency: orderData.currency,
-        name: "Ray Fine Ornates",
-        description: "Handcrafted Jewelry Order",
-        order_id: orderData.id,
-        prefill: {
-          name: customer.name,
-          email: customer.email,
-          contact: customer.phone,
-        },
-        notes: {
-          address: `${customer.address}, ${customer.city}, ${customer.state} - ${customer.pincode}`,
-          addressType: customer.addressType,
-          giftWrap: giftWrap ? "Yes" : "No",
-          giftNote: giftWrap ? giftNote : "",
-          orderNotes: customer.orderNotes,
-        },
-        theme: { color: "#C4607A" },
-        handler: async function (response) {
-          // 4. Verify payment on backend
-          try {
-            const verifyRes = await fetch(`${API_BASE}/api/verify-payment`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
-                clientOrderId: orderIdRef.current,
-              }),
-            });
-
-            if (!verifyRes.ok) {
-              setLoading(false);
-              setPaymentError("Payment verification failed. Please contact support.");
-              return;
-            }
-
-            const verifyData = await verifyRes.json();
-
-            if (verifyData.success) {
-              // 5. Payment confirmed — save the order, decrement stock, then finalize.
-              // FIX: previously nothing wrote the order into Supabase `orders`,
-              // so the admin Orders/Tracking pages and customer Track Order page
-              // had nothing to show even for successfully paid orders.
-              try {
-                await saveOrderToSupabase({
-                  orderId: orderIdRef.current,
-                  customer,
-                  cart,
-                  total,
-                  giftWrap,
-                  giftNote,
-                  couponCode: appliedCoupon?.code,
-                  couponDiscount,
-                });
-              } catch (saveErr) {
-                // Payment already succeeded — don't block the customer's
-                // confirmation over this, but surface it so it can be
-                // checked/reconciled manually if it keeps happening.
-                console.error("Order save failed:", saveErr);
-              }
-
-              decrementStockAfterOrder(cart).catch(() => {});
-              setLoading(false);
-              finalizeOrder();
-            } else {
-              setLoading(false);
-              setPaymentError(verifyData.error || "Payment verification failed. Please contact support.");
-            }
-          } catch (err) {
-            setLoading(false);
-            setPaymentError("Payment verification failed. Please contact support.");
-          }
-        },
-        modal: {
-          ondismiss: function () {
-            setLoading(false);
-            setPaymentError("Payment cancelled.");
-          },
-        },
-      };
-
-      const rzp = new window.Razorpay(options);
-      rzp.on("payment.failed", function (response) {
-        setLoading(false);
-        setPaymentError(response.error?.description || "Payment failed. Please try again.");
-      });
-      rzp.open();
     } catch (err) {
       setLoading(false);
       setPaymentError("Something went wrong. Please try again.");
@@ -675,10 +878,47 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
             </div>
 
             {/* Total */}
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "24px", paddingBottom: "16px", borderBottom: "1px solid var(--border-light)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", paddingBottom: "16px", borderBottom: "1px solid var(--border-light)" }}>
               <span style={{ fontWeight: 700, fontSize: "14px", color: "var(--text-muted)" }}>TOTAL</span>
               <span style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "32px", fontWeight: 600, color: "var(--primary)" }}>{formatPrice(total)}</span>
             </div>
+
+            {/* NEW — Payment method selector. Only worth showing when the
+                customer is browsing in a non-INR currency; INR customers
+                just go straight to Razorpay as before. */}
+            {isInternational && (
+              <div style={{ marginBottom: "20px" }}>
+                <p style={{ fontSize: "11px", fontWeight: 700, color: "var(--text-muted)", letterSpacing: "1px", textTransform: "uppercase", marginBottom: "10px" }}>
+                  Pay With
+                </p>
+                <div style={{ display: "flex", gap: "10px" }}>
+                  {[
+                    { id: "stripe", label: "💳 Card (Stripe)" },
+                    { id: "razorpay", label: "🇮🇳 Razorpay" },
+                  ].map(opt => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setPaymentMethod(opt.id)}
+                      style={{
+                        flex: 1,
+                        padding: "10px 12px",
+                        borderRadius: "8px",
+                        border: `1.5px solid ${paymentMethod === opt.id ? "var(--primary)" : "var(--border)"}`,
+                        background: paymentMethod === opt.id ? "rgba(196,96,122,0.08)" : "#fff",
+                        color: "var(--text)",
+                        fontSize: "12px",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        transition: "all 0.2s ease",
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {paymentError && (
               <p style={{ fontSize: "12px", color: "#c0392b", fontWeight: 600, marginBottom: "16px", textAlign: "center", animation: "fadeSlideIn 0.2s ease" }}>
@@ -725,7 +965,11 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
                   }}
                 />
               )}
-              {loading ? "Processing..." : "Pay & Place Order →"}
+              {loading
+                ? "Processing..."
+                : paymentMethod === "stripe"
+                ? "Pay with Card →"
+                : "Pay & Place Order →"}
             </button>
 
             <Link
