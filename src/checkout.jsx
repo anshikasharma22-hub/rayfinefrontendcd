@@ -11,12 +11,29 @@ const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 // Stripe publishable key — set this in your .env as REACT_APP_STRIPE_PUBLISHABLE_KEY
 const STRIPE_PUBLISHABLE_KEY = process.env.REACT_APP_STRIPE_PUBLISHABLE_KEY || "";
 
-// localStorage key used to survive the full-page redirect to Stripe's hosted checkout.
 const PENDING_ORDER_KEY = "rf_pending_stripe_order";
 
-// Reads the real error message from a failed backend response so we can
-// show / log WHY it failed (e.g. Razorpay 401 "Authentication failed")
-// instead of a generic "could not reach server".
+// Default shipping country for each currency in the currency switcher.
+const CURRENCY_COUNTRY = {
+  INR: "India",
+  USD: "United States",
+  AED: "United Arab Emirates",
+  GBP: "United Kingdom",
+  AUD: "Australia",
+};
+
+const COUNTRIES = [
+  "India",
+  "United States",
+  "United Arab Emirates",
+  "United Kingdom",
+  "Australia",
+  "Canada",
+  "Singapore",
+  "Germany",
+  "Other",
+];
+
 async function readApiError(res) {
   try {
     const data = await res.json();
@@ -26,7 +43,6 @@ async function readApiError(res) {
   }
 }
 
-// Checks the LATEST stock straight from Supabase.
 async function fetchLatestStock(ids) {
   if (!ids.length) return {};
   const res = await fetch(
@@ -40,9 +56,7 @@ async function fetchLatestStock(ids) {
   return map;
 }
 
-// Decrements stock in Supabase for each cart item after a successful order.
-// NOTE: ideally this should happen atomically on the backend inside
-// /api/verify-payment / /api/verify-stripe-session.
+// NOTE: ideally this should happen atomically on the backend inside verify-payment.
 async function decrementStockAfterOrder(cartItems) {
   await Promise.allSettled(
     cartItems.map(async (item) => {
@@ -66,9 +80,20 @@ async function decrementStockAfterOrder(cartItems) {
 }
 
 // Writes the order into Supabase `orders` table.
-async function saveOrderToSupabase({ orderId, customer, cart, total, giftWrap, giftNote, couponCode, couponDiscount, paymentMethod }) {
+// `amount` is always the INR total. The currency the customer actually paid in
+// is stored in extra columns (currency, charged_amount, country). If those
+// columns don't exist yet, we retry without them so the order is never lost.
+// Run this SQL once in Supabase to add them:
+//   alter table orders add column if not exists currency text,
+//     add column if not exists charged_amount numeric,
+//     add column if not exists country text;
+async function saveOrderToSupabase({
+  orderId, customer, cart, total, giftWrap, giftNote, couponCode, couponDiscount,
+  paymentMethod, currencyCode, chargeAmount,
+}) {
   const itemsSummary = cart.map(i => `${i.name} x${i.quantity}`).join(", ");
-  const payload = {
+  const country = customer.country || "India";
+  const base = {
     id: orderId,
     customer_name: customer.name,
     customer: customer.name,
@@ -77,7 +102,8 @@ async function saveOrderToSupabase({ orderId, customer, cart, total, giftWrap, g
     city: customer.city,
     state: customer.state,
     pincode: customer.pincode,
-    address: customer.address,
+    // country is appended for international orders so it is never lost
+    address: country !== "India" ? `${customer.address}, ${country}` : customer.address,
     address_type: customer.addressType,
     order_notes: customer.orderNotes || null,
     gift_wrap: !!giftWrap,
@@ -90,17 +116,27 @@ async function saveOrderToSupabase({ orderId, customer, cart, total, giftWrap, g
     status: "new",
     created_at: new Date().toISOString(),
   };
+  const extended = {
+    ...base,
+    currency: currencyCode || "INR",
+    charged_amount: chargeAmount ?? total,
+    country,
+  };
 
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/orders`, {
-    method: "POST",
-    headers: {
-      apikey: SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-      "Content-Type": "application/json",
-      Prefer: "return=minimal",
-    },
-    body: JSON.stringify(payload),
-  });
+  const post = (body) =>
+    fetch(`${SUPABASE_URL}/rest/v1/orders`, {
+      method: "POST",
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        "Content-Type": "application/json",
+        Prefer: "return=minimal",
+      },
+      body: JSON.stringify(body),
+    });
+
+  let res = await post(extended);
+  if (!res.ok) res = await post(base); // columns missing → retry without them
 
   if (!res.ok) {
     const errText = await res.text().catch(() => "");
@@ -149,18 +185,26 @@ function loadStripeScript() {
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PINCODE_REGEX = /^[1-9][0-9]{5}$/;
+const PINCODE_REGEX = /^[1-9][0-9]{5}$/;          // India
+const INTL_POSTAL_REGEX = /^[A-Za-z0-9][A-Za-z0-9\s-]{1,9}$/; // other countries
+const INTL_PHONE_REGEX = /^\d{7,15}$/;
 
 function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
   const navigate = useNavigate();
   const { currency } = useCurrency();
   const orderIdRef = useRef(null);
+  const countryTouched = useRef(false);
+
+  const currencyCode = currency?.code || "INR";
+  const currencyRate = currency?.rate || 1;
+
   const [customer, setCustomer] = useState({
     name: "",
     address: "",
     city: "",
     state: "",
     pincode: "",
+    country: CURRENCY_COUNTRY[currency?.code] || "India",
     addressType: "Home",
     phone: "",
     email: "",
@@ -173,11 +217,12 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
   const [paymentError, setPaymentError] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
 
-  // Razorpay is now the PRIMARY gateway for everyone (domestic + international).
-  // Stripe stays available as a manual fallback for international customers
-  // until Razorpay international is fully verified.
-  const isInternational = !!currency && currency.code !== "INR";
+  // Razorpay is the primary gateway for every currency.
+  // Stripe stays as a manual fallback for non-INR customers.
+  const isInternational = currencyCode !== "INR";
   const [paymentMethod, setPaymentMethod] = useState("razorpay");
+
+  const isIndia = customer.country === "India";
 
   const GIFT_WRAP_PRICE = 99;
 
@@ -189,7 +234,13 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
       ? Math.round(subtotal * (Number(appliedCoupon.discount_value) / 100))
       : Math.min(Number(appliedCoupon.discount_value), subtotal)
     : 0;
-  const total = subtotal + giftCost - couponDiscount;
+  const total = subtotal + giftCost - couponDiscount; // always INR
+
+  // Amount the customer is actually charged, in the selected currency.
+  // Rounded exactly like formatPrice() so the number on screen == number charged.
+  const chargeAmount = currencyCode === "INR"
+    ? Math.round(total * 100) / 100
+    : Number((total * currencyRate).toFixed(2));
 
   const formatPrice = (inr) => {
     if (!currency) return `₹${inr.toLocaleString()}`;
@@ -197,18 +248,23 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
     return `${currency.symbol}${currency.code === "INR" ? Math.round(val).toLocaleString() : val.toFixed(2)}`;
   };
 
-  // Mark <body> while on checkout so floating chat / WhatsApp buttons can be
-  // hidden on mobile (see CSS below) — they were covering the Pay button.
+  // Hide floating chat / WhatsApp bubbles on mobile checkout.
   useEffect(() => {
     document.body.classList.add("rf-on-checkout");
     return () => document.body.classList.remove("rf-on-checkout");
   }, []);
 
-  // Wake the Render backend (cold start) as soon as the checkout page opens,
-  // so the first "Pay" click doesn't hit a sleeping server.
+  // Wake the Render backend (cold start) as soon as checkout opens.
   useEffect(() => {
     fetch(API_BASE, { method: "GET", mode: "no-cors" }).catch(() => {});
   }, []);
+
+  // When the currency changes, suggest the matching country
+  // (unless the customer already picked one manually).
+  useEffect(() => {
+    if (countryTouched.current) return;
+    setCustomer(prev => ({ ...prev, country: CURRENCY_COUNTRY[currencyCode] || "India" }));
+  }, [currencyCode]);
 
   const updateField = (field, value) => {
     setCustomer(prev => ({ ...prev, [field]: value }));
@@ -221,25 +277,55 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
     }
   };
 
+  const handleCountryChange = (e) => {
+    countryTouched.current = true;
+    const nextCountry = e.target.value;
+    setCustomer(prev => ({
+      ...prev,
+      country: nextCountry,
+      // clear values that follow country-specific formats
+      phone: "",
+      pincode: "",
+    }));
+    setFieldErrors({});
+  };
+
   const handlePhoneChange = (e) => {
-    const digitsOnly = e.target.value.replace(/\D/g, "").slice(0, 10);
+    const digitsOnly = e.target.value.replace(/\D/g, "").slice(0, isIndia ? 10 : 15);
     updateField("phone", digitsOnly);
   };
 
   const handlePincodeChange = (e) => {
-    const digitsOnly = e.target.value.replace(/\D/g, "").slice(0, 6);
-    updateField("pincode", digitsOnly);
+    const v = isIndia
+      ? e.target.value.replace(/\D/g, "").slice(0, 6)
+      : e.target.value.replace(/[^A-Za-z0-9\s-]/g, "").slice(0, 10);
+    updateField("pincode", v);
   };
 
   const validate = () => {
     const errors = {};
     if (!customer.name.trim()) errors.name = "Name is required";
-    if (!customer.phone.trim() || customer.phone.length !== 10) errors.phone = "Enter a valid 10-digit phone number";
+
+    if (isIndia) {
+      if (customer.phone.length !== 10) errors.phone = "Enter a valid 10-digit phone number";
+    } else if (!INTL_PHONE_REGEX.test(customer.phone)) {
+      errors.phone = "Enter phone with country code (7–15 digits)";
+    }
+
     if (customer.email.trim() && !EMAIL_REGEX.test(customer.email.trim())) errors.email = "Enter a valid email address";
     if (!customer.address.trim()) errors.address = "Delivery address is required";
     if (!customer.city.trim()) errors.city = "City is required";
-    if (!customer.state.trim()) errors.state = "State is required";
-    if (!customer.pincode.trim() || !PINCODE_REGEX.test(customer.pincode.trim())) errors.pincode = "Enter a valid 6-digit pincode";
+    if (!customer.state.trim()) errors.state = isIndia ? "State is required" : "State / Province is required";
+
+    if (isIndia) {
+      if (!PINCODE_REGEX.test(customer.pincode.trim())) errors.pincode = "Enter a valid 6-digit pincode";
+    } else if (!INTL_POSTAL_REGEX.test(customer.pincode.trim())) {
+      errors.pincode = "Enter a valid postal / ZIP code";
+    }
+
+    // International customers: email is needed for receipt + tracking
+    if (!isIndia && !customer.email.trim()) errors.email = "Email is required for international orders";
+
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -252,6 +338,29 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
       navigate("/");
     }, 2000);
   };
+
+  // Shared payload sent to the backend for both gateways.
+  const buildOrderPayload = () => ({
+    amount: total,                 // INR total (backend should re-verify from DB)
+    currencyCode,                  // "INR" | "USD" | "AED" | "GBP" | "AUD"
+    currencyRate,                  // rate used for the on-screen price
+    chargeAmount,                  // what the customer sees / is charged, in currencyCode
+    giftWrap,
+    cartItems: cart.map(i => ({ id: i._id || i.id, qty: i.quantity })),
+    clientOrderId: orderIdRef.current,
+    couponCode: appliedCoupon?.code || null,
+    couponDiscount: couponDiscount || 0,
+    customer: {
+      name: customer.name,
+      phone: customer.phone,
+      email: customer.email,
+      address: customer.address,
+      city: customer.city,
+      state: customer.state,
+      pincode: customer.pincode,
+      country: customer.country,
+    },
+  });
 
   // ---- Stripe: resume flow after redirect back from Stripe Checkout ----
   useEffect(() => {
@@ -320,7 +429,6 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
   }, []);
 
   const payWithRazorpay = async () => {
-    // 1. Load Razorpay checkout script
     const scriptLoaded = await loadRazorpayScript();
     if (!scriptLoaded) {
       setLoading(false);
@@ -328,29 +436,12 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
       return;
     }
 
-    // 2. Create order on backend (amount sent in INR rupees, backend converts)
     let orderRes;
     try {
       orderRes = await fetch(`${API_BASE}/api/create-order`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount: total,
-          currencyCode: currency?.code || "INR",
-          cartItems: cart.map(i => ({ id: i._id || i.id, qty: i.quantity })),
-          clientOrderId: orderIdRef.current,
-          couponCode: appliedCoupon?.code || null,
-          couponDiscount: couponDiscount || 0,
-          customer: {
-            name: customer.name,
-            phone: customer.phone,
-            email: customer.email,
-            address: customer.address,
-            city: customer.city,
-            state: customer.state,
-            pincode: customer.pincode,
-          },
-        }),
+        body: JSON.stringify(buildOrderPayload()),
       });
     } catch (netErr) {
       console.error("create-order network error:", netErr);
@@ -376,7 +467,24 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
       return;
     }
 
-    // 3. Open Razorpay checkout modal
+    // SAFETY CHECK: never open the payment window if the backend created the
+    // order in a different currency / amount than what the customer saw.
+    const expectedMinor = Math.round(chargeAmount * 100);
+    if (
+      (orderData.currency && orderData.currency !== currencyCode) ||
+      Math.abs(Number(orderData.amount) - expectedMinor) > 1
+    ) {
+      console.error("Currency/amount mismatch", {
+        expected: { currencyCode, expectedMinor },
+        got: { currency: orderData.currency, amount: orderData.amount },
+      });
+      setLoading(false);
+      setPaymentError(
+        `Payment could not be started in ${currencyCode}. Please switch to INR or contact support on WhatsApp.`
+      );
+      return;
+    }
+
     const options = {
       key: orderData.key_id,
       amount: orderData.amount,
@@ -387,10 +495,11 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
       prefill: {
         name: customer.name,
         email: customer.email,
-        contact: customer.phone,
+        // Razorpay wants the number with country context; Indian numbers are fine as-is
+        contact: isIndia ? customer.phone : `+${customer.phone}`,
       },
       notes: {
-        address: `${customer.address}, ${customer.city}, ${customer.state} - ${customer.pincode}`,
+        address: `${customer.address}, ${customer.city}, ${customer.state} - ${customer.pincode}, ${customer.country}`,
         addressType: customer.addressType,
         giftWrap: giftWrap ? "Yes" : "No",
         giftNote: giftWrap ? giftNote : "",
@@ -398,7 +507,6 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
       },
       theme: { color: "#C4607A" },
       handler: async function (response) {
-        // 4. Verify payment on backend
         try {
           const verifyRes = await fetch(`${API_BASE}/api/verify-payment`, {
             method: "POST",
@@ -422,7 +530,6 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
           const verifyData = await verifyRes.json();
 
           if (verifyData.success) {
-            // 5. Payment confirmed — save the order, decrement stock, then finalize.
             try {
               await saveOrderToSupabase({
                 orderId: orderIdRef.current,
@@ -434,6 +541,8 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
                 couponCode: appliedCoupon?.code,
                 couponDiscount,
                 paymentMethod: "razorpay",
+                currencyCode,
+                chargeAmount,
               });
             } catch (saveErr) {
               console.error("Order save failed:", saveErr);
@@ -470,7 +579,7 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
     rzp.open();
   };
 
-  // Stripe Checkout flow (fallback for international customers).
+  // Stripe Checkout flow (fallback for non-INR customers).
   const payWithStripe = async () => {
     if (!STRIPE_PUBLISHABLE_KEY) {
       setLoading(false);
@@ -490,23 +599,7 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
       sessionRes = await fetch(`${API_BASE}/api/create-stripe-session`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount: total,
-          currencyCode: currency?.code || "USD",
-          cartItems: cart.map(i => ({ id: i._id || i.id, qty: i.quantity })),
-          clientOrderId: orderIdRef.current,
-          couponCode: appliedCoupon?.code || null,
-          couponDiscount: couponDiscount || 0,
-          customer: {
-            name: customer.name,
-            phone: customer.phone,
-            email: customer.email,
-            address: customer.address,
-            city: customer.city,
-            state: customer.state,
-            pincode: customer.pincode,
-          },
-        }),
+        body: JSON.stringify(buildOrderPayload()),
       });
     } catch (netErr) {
       setLoading(false);
@@ -539,6 +632,8 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
         giftNote,
         couponCode: appliedCoupon?.code,
         couponDiscount,
+        currencyCode,
+        chargeAmount,
       })
     );
 
@@ -562,7 +657,6 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
     setLoading(true);
 
     try {
-      // Final stock check against live DB.
       const ids = cart.map(i => i._id || i.id);
       let latestStock;
       try {
@@ -692,7 +786,7 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
             <div className="rf-row-2">
               <div>
                 <input
-                  placeholder="Email"
+                  placeholder={isIndia ? "Email" : "Email *"}
                   type="email"
                   value={customer.email}
                   onChange={e => updateField("email", e.target.value)}
@@ -704,17 +798,32 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
               </div>
               <div>
                 <input
-                  placeholder="Phone Number *"
+                  placeholder={isIndia ? "Phone Number *" : "Phone (with country code) *"}
                   value={customer.phone}
                   onChange={handlePhoneChange}
                   inputMode="numeric"
                   autoComplete="tel"
-                  maxLength={10}
+                  maxLength={isIndia ? 10 : 15}
                   style={inputStyle("phone")}
                   {...focusHandlers("phone")}
                 />
                 <ErrorText field="phone" />
               </div>
+            </div>
+
+            {/* Country */}
+            <div>
+              <select
+                value={customer.country}
+                onChange={handleCountryChange}
+                autoComplete="country-name"
+                style={{ ...inputStyle("country"), appearance: "auto" }}
+                {...focusHandlers("country")}
+              >
+                {COUNTRIES.map(c => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
             </div>
 
             <div>
@@ -743,7 +852,7 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
               </div>
               <div>
                 <input
-                  placeholder="State *"
+                  placeholder={isIndia ? "State *" : "State / Province *"}
                   value={customer.state}
                   onChange={e => updateField("state", e.target.value)}
                   style={inputStyle("state")}
@@ -753,12 +862,12 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
               </div>
               <div className="rf-pincode">
                 <input
-                  placeholder="Pincode *"
+                  placeholder={isIndia ? "Pincode *" : "Postal / ZIP Code *"}
                   value={customer.pincode}
                   onChange={handlePincodeChange}
-                  inputMode="numeric"
+                  inputMode={isIndia ? "numeric" : "text"}
                   autoComplete="postal-code"
-                  maxLength={6}
+                  maxLength={isIndia ? 6 : 10}
                   style={inputStyle("pincode")}
                   {...focusHandlers("pincode")}
                 />
@@ -881,16 +990,24 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
                   <span>-{formatPrice(couponDiscount)}</span>
                 </div>
               )}
+              <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-muted)" }}>
+                <span>Shipping</span>
+                <span style={{ color: "#27ae60", fontWeight: 700 }}>Free</span>
+              </div>
             </div>
 
             {/* Total */}
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", paddingBottom: "16px", borderBottom: "1px solid var(--border-light)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: isInternational ? "8px" : "20px", paddingBottom: isInternational ? 0 : "16px", borderBottom: isInternational ? "none" : "1px solid var(--border-light)" }}>
               <span style={{ fontWeight: 700, fontSize: "14px", color: "var(--text-muted)" }}>TOTAL</span>
               <span style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "32px", fontWeight: 600, color: "var(--primary)" }}>{formatPrice(total)}</span>
             </div>
+            {isInternational && (
+              <p style={{ fontSize: "11px", color: "var(--text-muted)", textAlign: "right", marginBottom: "20px", paddingBottom: "16px", borderBottom: "1px solid var(--border-light)" }}>
+                You'll be charged in {currencyCode}
+              </p>
+            )}
 
-            {/* Payment method selector — only for non-INR currencies.
-                Razorpay is first/default; Stripe is the fallback. */}
+            {/* Payment method selector — only for non-INR currencies. */}
             {isInternational && (
               <div style={{ marginBottom: "20px" }}>
                 <p style={{ fontSize: "11px", fontWeight: 700, color: "var(--text-muted)", letterSpacing: "1px", textTransform: "uppercase", marginBottom: "10px" }}>
@@ -898,7 +1015,7 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
                 </p>
                 <div style={{ display: "flex", gap: "10px" }}>
                   {[
-                    { id: "razorpay", label: "💳 Card / UPI (Razorpay)" },
+                    { id: "razorpay", label: "💳 Card (Razorpay)" },
                     { id: "stripe", label: "💳 Card (Stripe)" },
                   ].map(opt => (
                     <button
@@ -970,11 +1087,7 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
                   }}
                 />
               )}
-              {loading
-                ? "Processing..."
-                : paymentMethod === "stripe"
-                ? "Pay with Card →"
-                : "Pay & Place Order →"}
+              {loading ? "Processing..." : `Pay ${formatPrice(total)} →`}
             </button>
 
             <Link
@@ -1006,7 +1119,6 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
           to { transform: rotate(360deg); }
         }
 
-        /* ---------- Checkout layout (responsive) ---------- */
         .rf-checkout-grid {
           max-width: 1200px;
           margin: 0 auto;
@@ -1029,7 +1141,6 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
         .rf-row-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
         .rf-row-3 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 
-        /* Tablet + mobile: single column, summary below the form */
         @media (max-width: 900px) {
           .rf-checkout-grid {
             grid-template-columns: minmax(0, 1fr);
@@ -1041,20 +1152,17 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
           .rf-summary-card { padding: 22px !important; }
         }
 
-        /* Small phones: stack email/phone, City+State side by side, Pincode full width */
         @media (max-width: 480px) {
           .rf-row-2 { grid-template-columns: minmax(0, 1fr); }
           .rf-row-3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
           .rf-row-3 .rf-pincode { grid-column: 1 / -1; }
         }
 
-        /* Hide floating chatbot / WhatsApp bubbles on checkout (mobile only)
-           so they don't cover the form, summary or Pay button.
-           >>> Replace/add your real class names here if these don't match. <<< */
         @media (max-width: 900px) {
           body.rf-on-checkout .chatbot-fab,
           body.rf-on-checkout .chatbot-toggle,
           body.rf-on-checkout .chat-fab,
+          body.rf-on-checkout .chat-float-btn,
           body.rf-on-checkout .whatsapp-fab,
           body.rf-on-checkout .whatsapp-float,
           body.rf-on-checkout .wa-float { display: none !important; }
