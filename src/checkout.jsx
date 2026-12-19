@@ -11,15 +11,22 @@ const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 // Stripe publishable key — set this in your .env as REACT_APP_STRIPE_PUBLISHABLE_KEY
 const STRIPE_PUBLISHABLE_KEY = process.env.REACT_APP_STRIPE_PUBLISHABLE_KEY || "";
 
-// localStorage key used to survive the full-page redirect to Stripe's
-// hosted checkout page and back (Razorpay stays in-page via a modal so it
-// doesn't need this, but Stripe Checkout navigates away from the site).
+// localStorage key used to survive the full-page redirect to Stripe's hosted checkout.
 const PENDING_ORDER_KEY = "rf_pending_stripe_order";
 
-// Checks the LATEST stock straight from Supabase (not the possibly-stale
-// numbers already sitting in the cart) — catches the case where stock
-// changed since the item was added to cart (another customer bought it,
-// or admin changed it).
+// Reads the real error message from a failed backend response so we can
+// show / log WHY it failed (e.g. Razorpay 401 "Authentication failed")
+// instead of a generic "could not reach server".
+async function readApiError(res) {
+  try {
+    const data = await res.json();
+    return data.error || data.message || `Server error (${res.status})`;
+  } catch {
+    return `Server error (${res.status})`;
+  }
+}
+
+// Checks the LATEST stock straight from Supabase.
 async function fetchLatestStock(ids) {
   if (!ids.length) return {};
   const res = await fetch(
@@ -34,13 +41,8 @@ async function fetchLatestStock(ids) {
 }
 
 // Decrements stock in Supabase for each cart item after a successful order.
-// Best-effort — if one item's update fails it doesn't block order confirmation,
-// but it's worth checking admin stock manually after a spike in orders.
-// NOTE: this runs client-side after payment verification. For airtight
-// concurrency safety (two customers buying the last piece at the same
-// second), this decrement should ideally happen atomically on the backend
-// inside /api/verify-payment / /api/verify-stripe-session instead —
-// flagging as a good next step.
+// NOTE: ideally this should happen atomically on the backend inside
+// /api/verify-payment / /api/verify-stripe-session.
 async function decrementStockAfterOrder(cartItems) {
   await Promise.allSettled(
     cartItems.map(async (item) => {
@@ -64,9 +66,6 @@ async function decrementStockAfterOrder(cartItems) {
 }
 
 // Writes the order into Supabase `orders` table.
-// Without this, the admin Order Tracking / Orders pages and the customer
-// Track Order page have nothing to show — orders were being paid for but
-// never persisted anywhere.
 async function saveOrderToSupabase({ orderId, customer, cart, total, giftWrap, giftNote, couponCode, couponDiscount, paymentMethod }) {
   const itemsSummary = cart.map(i => `${i.name} x${i.quantity}`).join(", ");
   const payload = {
@@ -113,11 +112,10 @@ function loadRazorpayScript() {
   return new Promise((resolve) => {
     if (window.Razorpay) return resolve(true);
 
-    // Check if script tag is already injected but loading
     const existingScript = document.getElementById("razorpay-checkout-script");
     if (existingScript) {
-      existingScript.onload = () => resolve(true);
-      existingScript.onerror = () => resolve(false);
+      existingScript.addEventListener("load", () => resolve(true));
+      existingScript.addEventListener("error", () => resolve(false));
       return;
     }
 
@@ -130,15 +128,14 @@ function loadRazorpayScript() {
   });
 }
 
-// Loads Stripe.js v3 the same lazy way Razorpay's script is loaded above.
 function loadStripeScript() {
   return new Promise((resolve) => {
     if (window.Stripe) return resolve(true);
 
     const existingScript = document.getElementById("stripe-checkout-script");
     if (existingScript) {
-      existingScript.onload = () => resolve(true);
-      existingScript.onerror = () => resolve(false);
+      existingScript.addEventListener("load", () => resolve(true));
+      existingScript.addEventListener("error", () => resolve(false));
       return;
     }
 
@@ -176,20 +173,11 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
   const [paymentError, setPaymentError] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
 
-  // NEW — which gateway the customer wants to pay with.
-  // Defaults to Stripe for non-INR currencies (international customers),
-  // Razorpay for INR. Customer can still switch manually.
+  // Razorpay is now the PRIMARY gateway for everyone (domestic + international).
+  // Stripe stays available as a manual fallback for international customers
+  // until Razorpay international is fully verified.
   const isInternational = !!currency && currency.code !== "INR";
-  const [paymentMethod, setPaymentMethod] = useState(isInternational ? "stripe" : "razorpay");
-
-  // Keep paymentMethod in sync if the currency changes (e.g. user switches
-  // the currency selector) but only before they've started paying.
-  useEffect(() => {
-    if (!loading) {
-      setPaymentMethod(currency && currency.code !== "INR" ? "stripe" : "razorpay");
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currency?.code]);
+  const [paymentMethod, setPaymentMethod] = useState("razorpay");
 
   const GIFT_WRAP_PRICE = 99;
 
@@ -208,6 +196,19 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
     const val = inr * currency.rate;
     return `${currency.symbol}${currency.code === "INR" ? Math.round(val).toLocaleString() : val.toFixed(2)}`;
   };
+
+  // Mark <body> while on checkout so floating chat / WhatsApp buttons can be
+  // hidden on mobile (see CSS below) — they were covering the Pay button.
+  useEffect(() => {
+    document.body.classList.add("rf-on-checkout");
+    return () => document.body.classList.remove("rf-on-checkout");
+  }, []);
+
+  // Wake the Render backend (cold start) as soon as the checkout page opens,
+  // so the first "Pay" click doesn't hit a sleeping server.
+  useEffect(() => {
+    fetch(API_BASE, { method: "GET", mode: "no-cors" }).catch(() => {});
+  }, []);
 
   const updateField = (field, value) => {
     setCustomer(prev => ({ ...prev, [field]: value }));
@@ -244,22 +245,15 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
   };
 
   const finalizeOrder = () => {
-    const orderId = orderIdRef.current;
     setOrderPlaced(true);
     setTimeout(() => {
       setCart([]);
       if (setAppliedCoupon) setAppliedCoupon(null);
       navigate("/");
     }, 2000);
-    void orderId;
   };
 
   // ---- Stripe: resume flow after redirect back from Stripe Checkout ----
-  // Stripe Checkout is a hosted page, so unlike Razorpay's modal, the
-  // browser fully navigates away and back. We stash the order details in
-  // localStorage before redirecting, then pick them back up here using
-  // the ?stripe=success&session_id=... query params Stripe appends to
-  // your success_url.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const stripeStatus = params.get("stripe");
@@ -274,7 +268,6 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
     if (stripeStatus === "success" && sessionId) {
       const pendingRaw = localStorage.getItem(PENDING_ORDER_KEY);
       if (!pendingRaw) {
-        // Nothing to reconcile against — bail out quietly.
         window.history.replaceState({}, "", window.location.pathname);
         return;
       }
@@ -284,8 +277,6 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
 
       (async () => {
         try {
-          // Verify the session actually completed on the backend before
-          // trusting it — never finalize an order off the URL alone.
           const verifyRes = await fetch(`${API_BASE}/api/verify-stripe-session`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -337,38 +328,49 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
       return;
     }
 
-    // 2. Create order on backend (amount always sent in INR rupees, backend converts to paise)
-    const orderRes = await fetch(`${API_BASE}/api/create-order`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        amount: total,
-        currencyCode: currency?.code || "INR",
-        cartItems: cart.map(i => ({ id: i._id || i.id, qty: i.quantity })),
-        clientOrderId: orderIdRef.current,
-        couponCode: appliedCoupon?.code || null,
-        couponDiscount: couponDiscount || 0,
-        customer: {
-          name: customer.name,
-          phone: customer.phone,
-          email: customer.email,
-          address: customer.address,
-          city: customer.city,
-          state: customer.state,
-          pincode: customer.pincode,
-        },
-      }),
-    });
+    // 2. Create order on backend (amount sent in INR rupees, backend converts)
+    let orderRes;
+    try {
+      orderRes = await fetch(`${API_BASE}/api/create-order`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount: total,
+          currencyCode: currency?.code || "INR",
+          cartItems: cart.map(i => ({ id: i._id || i.id, qty: i.quantity })),
+          clientOrderId: orderIdRef.current,
+          couponCode: appliedCoupon?.code || null,
+          couponDiscount: couponDiscount || 0,
+          customer: {
+            name: customer.name,
+            phone: customer.phone,
+            email: customer.email,
+            address: customer.address,
+            city: customer.city,
+            state: customer.state,
+            pincode: customer.pincode,
+          },
+        }),
+      });
+    } catch (netErr) {
+      console.error("create-order network error:", netErr);
+      setLoading(false);
+      setPaymentError("Server is waking up or unreachable. Please wait 20 seconds and try again.");
+      return;
+    }
 
     if (!orderRes.ok) {
+      const msg = await readApiError(orderRes);
+      console.error("create-order failed:", orderRes.status, msg);
       setLoading(false);
-      setPaymentError("Could not reach the payment server. Please try again.");
+      setPaymentError(`Could not start payment: ${msg}`);
       return;
     }
 
     const orderData = await orderRes.json();
 
     if (!orderData.success) {
+      console.error("create-order error:", orderData);
       setLoading(false);
       setPaymentError(orderData.error || "Could not create payment order.");
       return;
@@ -410,8 +412,10 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
           });
 
           if (!verifyRes.ok) {
+            const msg = await readApiError(verifyRes);
+            console.error("verify-payment failed:", verifyRes.status, msg);
             setLoading(false);
-            setPaymentError("Payment verification failed. Please contact support.");
+            setPaymentError(`Payment verification failed (${msg}). Please contact support with payment ID ${response.razorpay_payment_id}.`);
             return;
           }
 
@@ -440,11 +444,12 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
             finalizeOrder();
           } else {
             setLoading(false);
-            setPaymentError(verifyData.error || "Payment verification failed. Please contact support.");
+            setPaymentError(verifyData.error || `Payment verification failed. Please contact support with payment ID ${response.razorpay_payment_id}.`);
           }
         } catch (err) {
+          console.error("verify-payment exception:", err);
           setLoading(false);
-          setPaymentError("Payment verification failed. Please contact support.");
+          setPaymentError(`Payment verification failed. Please contact support with payment ID ${response.razorpay_payment_id}.`);
         }
       },
       modal: {
@@ -457,18 +462,19 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
 
     const rzp = new window.Razorpay(options);
     rzp.on("payment.failed", function (response) {
+      console.error("Razorpay payment.failed:", response.error);
       setLoading(false);
-      setPaymentError(response.error?.description || "Payment failed. Please try again.");
+      const desc = response.error?.description || "Payment failed.";
+      setPaymentError(`${desc} Please try another card / UPI or contact support.`);
     });
     rzp.open();
   };
 
-  // NEW — Stripe Checkout flow, used for international customers.
-  // Redirects the browser to Stripe's hosted checkout page and back.
+  // Stripe Checkout flow (fallback for international customers).
   const payWithStripe = async () => {
     if (!STRIPE_PUBLISHABLE_KEY) {
       setLoading(false);
-      setPaymentError("Stripe is not configured yet. Please contact support.");
+      setPaymentError("Stripe is not configured yet. Please use Razorpay or contact support.");
       return;
     }
 
@@ -479,39 +485,39 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
       return;
     }
 
-    // 1. Ask backend to create a Stripe Checkout Session for this order.
-    //    Backend needs a POST /api/create-stripe-session endpoint that:
-    //      - creates a Stripe Checkout Session (mode: "payment")
-    //      - line item amount = total * currency.rate, in the smallest
-    //        currency unit, currency = currency.code.toLowerCase()
-    //      - success_url: `${FRONTEND_URL}/checkout?stripe=success&session_id={CHECKOUT_SESSION_ID}`
-    //      - cancel_url:  `${FRONTEND_URL}/checkout?stripe=cancelled`
-    //      - returns { success: true, id: session.id }
-    const sessionRes = await fetch(`${API_BASE}/api/create-stripe-session`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        amount: total,
-        currencyCode: currency?.code || "USD",
-        cartItems: cart.map(i => ({ id: i._id || i.id, qty: i.quantity })),
-        clientOrderId: orderIdRef.current,
-        couponCode: appliedCoupon?.code || null,
-        couponDiscount: couponDiscount || 0,
-        customer: {
-          name: customer.name,
-          phone: customer.phone,
-          email: customer.email,
-          address: customer.address,
-          city: customer.city,
-          state: customer.state,
-          pincode: customer.pincode,
-        },
-      }),
-    });
+    let sessionRes;
+    try {
+      sessionRes = await fetch(`${API_BASE}/api/create-stripe-session`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount: total,
+          currencyCode: currency?.code || "USD",
+          cartItems: cart.map(i => ({ id: i._id || i.id, qty: i.quantity })),
+          clientOrderId: orderIdRef.current,
+          couponCode: appliedCoupon?.code || null,
+          couponDiscount: couponDiscount || 0,
+          customer: {
+            name: customer.name,
+            phone: customer.phone,
+            email: customer.email,
+            address: customer.address,
+            city: customer.city,
+            state: customer.state,
+            pincode: customer.pincode,
+          },
+        }),
+      });
+    } catch (netErr) {
+      setLoading(false);
+      setPaymentError("Server is waking up or unreachable. Please wait 20 seconds and try again.");
+      return;
+    }
 
     if (!sessionRes.ok) {
+      const msg = await readApiError(sessionRes);
       setLoading(false);
-      setPaymentError("Could not reach the payment server. Please try again.");
+      setPaymentError(`Could not start payment: ${msg}`);
       return;
     }
 
@@ -522,8 +528,6 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
       return;
     }
 
-    // 2. Stash everything needed to finalize the order once the customer
-    //    is redirected back from Stripe (see the useEffect above).
     localStorage.setItem(
       PENDING_ORDER_KEY,
       JSON.stringify({
@@ -538,7 +542,6 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
       })
     );
 
-    // 3. Redirect to Stripe's hosted checkout page.
     const stripe = window.Stripe(STRIPE_PUBLISHABLE_KEY);
     const { error } = await stripe.redirectToCheckout({ sessionId: sessionData.id });
     if (error) {
@@ -546,8 +549,6 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
       setLoading(false);
       setPaymentError(error.message || "Could not open Stripe checkout.");
     }
-    // NOTE: on success there's no more code to run here — the browser
-    // navigates away to Stripe immediately.
   };
 
   const placeOrder = async () => {
@@ -561,8 +562,7 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
     setLoading(true);
 
     try {
-      // 0. Final stock check against live DB — catches stock that changed
-      // since items were added to cart (sold out, or admin edited it).
+      // Final stock check against live DB.
       const ids = cart.map(i => i._id || i.id);
       let latestStock;
       try {
@@ -584,13 +584,13 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
         return;
       }
 
-      // 1. Route to the selected gateway.
       if (paymentMethod === "stripe") {
         await payWithStripe();
       } else {
         await payWithRazorpay();
       }
     } catch (err) {
+      console.error("placeOrder exception:", err);
       setLoading(false);
       setPaymentError("Something went wrong. Please try again.");
     }
@@ -600,13 +600,14 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
     padding: "13px 16px",
     borderRadius: "6px",
     border: `1.5px solid ${fieldErrors[field] ? "#c0392b" : "var(--border)"}`,
-    fontSize: "14px",
+    fontSize: "16px", // 16px stops iOS Safari auto-zoom on focus
     fontFamily: "inherit",
     outline: "none",
     background: "#fff",
     color: "var(--text)",
     boxSizing: "border-box",
     width: "100%",
+    minWidth: 0,
     transition: "border-color 0.2s ease, box-shadow 0.2s ease",
   });
 
@@ -623,7 +624,7 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
 
   const ErrorText = ({ field }) =>
     fieldErrors[field] ? (
-      <p style={{ fontSize: "11px", color: "#c0392b", marginTop: "-10px", fontWeight: 600, animation: "fadeSlideIn 0.2s ease" }}>
+      <p style={{ fontSize: "11px", color: "#c0392b", marginTop: "6px", fontWeight: 600, animation: "fadeSlideIn 0.2s ease" }}>
         {fieldErrors[field]}
       </p>
     ) : null;
@@ -670,10 +671,10 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
         <p>Complete your order</p>
       </div>
 
-      <div style={{ maxWidth: "1200px", margin: "0 auto", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "40px", padding: "60px 40px 100px", alignItems: "start" }}>
+      <div className="rf-checkout-grid">
         {/* LEFT: FORM */}
-        <div style={{ animation: "fadeSlideIn 0.35s ease" }}>
-          <h2 style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "28px", color: "var(--primary)", marginBottom: "28px" }}>Delivery Information</h2>
+        <div className="rf-checkout-form" style={{ animation: "fadeSlideIn 0.35s ease" }}>
+          <h2 className="rf-section-title">Delivery Information</h2>
 
           <div style={{ display: "flex", flexDirection: "column", gap: "16px", marginBottom: "28px" }}>
             <div>
@@ -681,19 +682,21 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
                 placeholder="Full Name *"
                 value={customer.name}
                 onChange={e => updateField("name", e.target.value)}
+                autoComplete="name"
                 style={inputStyle("name")}
                 {...focusHandlers("name")}
               />
               <ErrorText field="name" />
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+            <div className="rf-row-2">
               <div>
                 <input
                   placeholder="Email"
                   type="email"
                   value={customer.email}
                   onChange={e => updateField("email", e.target.value)}
+                  autoComplete="email"
                   style={inputStyle("email")}
                   {...focusHandlers("email")}
                 />
@@ -705,6 +708,7 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
                   value={customer.phone}
                   onChange={handlePhoneChange}
                   inputMode="numeric"
+                  autoComplete="tel"
                   maxLength={10}
                   style={inputStyle("phone")}
                   {...focusHandlers("phone")}
@@ -719,13 +723,14 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
                 value={customer.address}
                 onChange={e => updateField("address", e.target.value)}
                 rows={3}
+                autoComplete="street-address"
                 style={{ ...inputStyle("address"), resize: "vertical" }}
                 {...focusHandlers("address")}
               />
               <ErrorText field="address" />
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "12px" }}>
+            <div className="rf-row-3">
               <div>
                 <input
                   placeholder="City *"
@@ -746,12 +751,13 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
                 />
                 <ErrorText field="state" />
               </div>
-              <div>
+              <div className="rf-pincode">
                 <input
                   placeholder="Pincode *"
                   value={customer.pincode}
                   onChange={handlePincodeChange}
                   inputMode="numeric"
+                  autoComplete="postal-code"
                   maxLength={6}
                   style={inputStyle("pincode")}
                   {...focusHandlers("pincode")}
@@ -761,7 +767,7 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
             </div>
 
             {/* Address type */}
-            <div style={{ display: "flex", gap: "10px" }}>
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
               {["Home", "Work", "Other"].map(type => (
                 <button
                   key={type}
@@ -801,7 +807,7 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
                 type="checkbox"
                 checked={giftWrap}
                 onChange={e => setGiftWrap(e.target.checked)}
-                style={{ marginTop: "3px", accentColor: "var(--primary)", width: "18px", height: "18px" }}
+                style={{ marginTop: "3px", accentColor: "var(--primary)", width: "18px", height: "18px", flexShrink: 0 }}
               />
               <div>
                 <p style={{ fontSize: "14px", fontWeight: 700, color: "var(--text)", marginBottom: "4px" }}>🎁 Add Gift Wrapping (+{formatPrice(GIFT_WRAP_PRICE)})</p>
@@ -814,7 +820,7 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
                 value={giftNote}
                 onChange={e => setGiftNote(e.target.value)}
                 rows={2}
-                style={{ width: "100%", marginTop: "12px", padding: "10px 12px", borderRadius: "6px", border: "1.5px solid var(--border)", fontSize: "13px", fontFamily: "inherit", outline: "none", resize: "vertical", boxSizing: "border-box", color: "var(--text)", animation: "fadeSlideIn 0.2s ease" }}
+                style={{ width: "100%", marginTop: "12px", padding: "10px 12px", borderRadius: "6px", border: "1.5px solid var(--border)", fontSize: "16px", fontFamily: "inherit", outline: "none", resize: "vertical", boxSizing: "border-box", color: "var(--text)", animation: "fadeSlideIn 0.2s ease" }}
               />
             )}
           </div>
@@ -831,20 +837,20 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
         </div>
 
         {/* RIGHT: ORDER SUMMARY */}
-        <div style={{ position: "sticky", top: "100px", animation: "fadeSlideIn 0.45s ease" }}>
-          <div style={{ background: "#fff", border: "1.5px solid var(--border-light)", borderRadius: "14px", padding: "32px", boxShadow: "0 4px 20px rgba(44,36,24,0.08)", transition: "box-shadow 0.3s ease" }}>
+        <div className="rf-summary" style={{ animation: "fadeSlideIn 0.45s ease" }}>
+          <div className="rf-summary-card" style={{ background: "#fff", border: "1.5px solid var(--border-light)", borderRadius: "14px", padding: "32px", boxShadow: "0 4px 20px rgba(44,36,24,0.08)", transition: "box-shadow 0.3s ease" }}>
             <h3 style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "24px", color: "var(--primary)", marginBottom: "24px" }}>Order Summary</h3>
 
             {/* Items */}
             <div style={{ maxHeight: "300px", overflowY: "auto", marginBottom: "20px", paddingBottom: "20px", borderBottom: "1px solid var(--border-light)" }}>
               {cart.map(item => (
-                <div key={item._id || item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "14px", fontSize: "13px" }}>
-                  <div>
-                    <p style={{ fontWeight: 600, color: "var(--text)", marginBottom: "3px" }}>{item.name}</p>
+                <div key={item._id || item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px", marginBottom: "14px", fontSize: "13px" }}>
+                  <div style={{ minWidth: 0 }}>
+                    <p style={{ fontWeight: 600, color: "var(--text)", marginBottom: "3px", wordBreak: "break-word" }}>{item.name}</p>
                     {item.selectedVariant && <p style={{ fontSize: "11px", color: "var(--text-muted)" }}>{item.selectedVariant}</p>}
                     <p style={{ fontSize: "11px", color: "var(--primary)", fontWeight: 700 }}>× {item.quantity}</p>
                   </div>
-                  <div style={{ textAlign: "right", fontWeight: 700, color: "var(--text)" }}>
+                  <div style={{ textAlign: "right", fontWeight: 700, color: "var(--text)", whiteSpace: "nowrap" }}>
                     {formatPrice(item.price * item.quantity)}
                   </div>
                 </div>
@@ -883,9 +889,8 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
               <span style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "32px", fontWeight: 600, color: "var(--primary)" }}>{formatPrice(total)}</span>
             </div>
 
-            {/* NEW — Payment method selector. Only worth showing when the
-                customer is browsing in a non-INR currency; INR customers
-                just go straight to Razorpay as before. */}
+            {/* Payment method selector — only for non-INR currencies.
+                Razorpay is first/default; Stripe is the fallback. */}
             {isInternational && (
               <div style={{ marginBottom: "20px" }}>
                 <p style={{ fontSize: "11px", fontWeight: 700, color: "var(--text-muted)", letterSpacing: "1px", textTransform: "uppercase", marginBottom: "10px" }}>
@@ -893,8 +898,8 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
                 </p>
                 <div style={{ display: "flex", gap: "10px" }}>
                   {[
+                    { id: "razorpay", label: "💳 Card / UPI (Razorpay)" },
                     { id: "stripe", label: "💳 Card (Stripe)" },
-                    { id: "razorpay", label: "🇮🇳 Razorpay" },
                   ].map(opt => (
                     <button
                       key={opt.id}
@@ -921,7 +926,7 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
             )}
 
             {paymentError && (
-              <p style={{ fontSize: "12px", color: "#c0392b", fontWeight: 600, marginBottom: "16px", textAlign: "center", animation: "fadeSlideIn 0.2s ease" }}>
+              <p style={{ fontSize: "12px", color: "#c0392b", fontWeight: 600, marginBottom: "16px", textAlign: "center", lineHeight: 1.5, animation: "fadeSlideIn 0.2s ease" }}>
                 {paymentError}
               </p>
             )}
@@ -999,6 +1004,60 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
         }
         @keyframes spin {
           to { transform: rotate(360deg); }
+        }
+
+        /* ---------- Checkout layout (responsive) ---------- */
+        .rf-checkout-grid {
+          max-width: 1200px;
+          margin: 0 auto;
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+          gap: 40px;
+          padding: 60px 40px 100px;
+          align-items: start;
+          box-sizing: border-box;
+        }
+        .rf-checkout-form,
+        .rf-summary { min-width: 0; }
+        .rf-summary { position: sticky; top: 100px; }
+        .rf-section-title {
+          font-family: Cormorant Garamond, serif;
+          font-size: 28px;
+          color: var(--primary);
+          margin-bottom: 28px;
+        }
+        .rf-row-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+        .rf-row-3 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+
+        /* Tablet + mobile: single column, summary below the form */
+        @media (max-width: 900px) {
+          .rf-checkout-grid {
+            grid-template-columns: minmax(0, 1fr);
+            gap: 28px;
+            padding: 32px 16px 120px;
+          }
+          .rf-summary { position: static; }
+          .rf-section-title { font-size: 24px; margin-bottom: 20px; }
+          .rf-summary-card { padding: 22px !important; }
+        }
+
+        /* Small phones: stack email/phone, City+State side by side, Pincode full width */
+        @media (max-width: 480px) {
+          .rf-row-2 { grid-template-columns: minmax(0, 1fr); }
+          .rf-row-3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+          .rf-row-3 .rf-pincode { grid-column: 1 / -1; }
+        }
+
+        /* Hide floating chatbot / WhatsApp bubbles on checkout (mobile only)
+           so they don't cover the form, summary or Pay button.
+           >>> Replace/add your real class names here if these don't match. <<< */
+        @media (max-width: 900px) {
+          body.rf-on-checkout .chatbot-fab,
+          body.rf-on-checkout .chatbot-toggle,
+          body.rf-on-checkout .chat-fab,
+          body.rf-on-checkout .whatsapp-fab,
+          body.rf-on-checkout .whatsapp-float,
+          body.rf-on-checkout .wa-float { display: none !important; }
         }
       `}</style>
     </div>
