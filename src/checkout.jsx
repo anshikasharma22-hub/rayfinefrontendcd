@@ -83,7 +83,6 @@ async function decrementStockAfterOrder(cartItems) {
 // `amount` is always the INR total. The currency the customer actually paid in
 // is stored in extra columns (currency, charged_amount, country). If those
 // columns don't exist yet, we retry without them so the order is never lost.
-// Run this SQL once in Supabase to add them:
 //   alter table orders add column if not exists currency text,
 //     add column if not exists charged_amount numeric,
 //     add column if not exists country text;
@@ -102,7 +101,6 @@ async function saveOrderToSupabase({
     city: customer.city,
     state: customer.state,
     pincode: customer.pincode,
-    // country is appended for international orders so it is never lost
     address: country !== "India" ? `${customer.address}, ${country}` : customer.address,
     address_type: customer.addressType,
     order_notes: customer.orderNotes || null,
@@ -185,8 +183,8 @@ function loadStripeScript() {
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PINCODE_REGEX = /^[1-9][0-9]{5}$/;          // India
-const INTL_POSTAL_REGEX = /^[A-Za-z0-9][A-Za-z0-9\s-]{1,9}$/; // other countries
+const PINCODE_REGEX = /^[1-9][0-9]{5}$/;                       // India
+const INTL_POSTAL_REGEX = /^[A-Za-z0-9][A-Za-z0-9\s-]{1,9}$/;  // other countries
 const INTL_PHONE_REGEX = /^\d{7,15}$/;
 
 function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
@@ -197,6 +195,9 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
 
   const currencyCode = currency?.code || "INR";
   const currencyRate = currency?.rate || 1;
+
+  // 1 = Delivery details, 2 = Review & Pay
+  const [step, setStep] = useState(1);
 
   const [customer, setCustomer] = useState({
     name: "",
@@ -215,6 +216,7 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
   const [loading, setLoading] = useState(false);
   const [orderPlaced, setOrderPlaced] = useState(false);
   const [paymentError, setPaymentError] = useState("");
+  const [formError, setFormError] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
 
   // Razorpay is the primary gateway for every currency.
@@ -259,6 +261,11 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
     fetch(API_BASE, { method: "GET", mode: "no-cors" }).catch(() => {});
   }, []);
 
+  // Always start each step at the top of the page.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [step]);
+
   // When the currency changes, suggest the matching country
   // (unless the customer already picked one manually).
   useEffect(() => {
@@ -283,7 +290,6 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
     setCustomer(prev => ({
       ...prev,
       country: nextCountry,
-      // clear values that follow country-specific formats
       phone: "",
       pincode: "",
     }));
@@ -330,6 +336,17 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
     return Object.keys(errors).length === 0;
   };
 
+  // Step 1 → Step 2
+  const goToReview = () => {
+    setFormError("");
+    setPaymentError("");
+    if (!validate()) {
+      setFormError("Please fix the highlighted fields to continue.");
+      return;
+    }
+    setStep(2);
+  };
+
   const finalizeOrder = () => {
     setOrderPlaced(true);
     setTimeout(() => {
@@ -341,9 +358,9 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
 
   // Shared payload sent to the backend for both gateways.
   const buildOrderPayload = () => ({
-    amount: total,                 // INR total (backend should re-verify from DB)
+    amount: total,                 // INR total (backend re-verifies from DB)
     currencyCode,                  // "INR" | "USD" | "AED" | "GBP" | "AUD"
-    currencyRate,                  // rate used for the on-screen price
+    currencyRate,
     chargeAmount,                  // what the customer sees / is charged, in currencyCode
     giftWrap,
     cartItems: cart.map(i => ({ id: i._id || i.id, qty: i.quantity })),
@@ -369,6 +386,7 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
     const sessionId = params.get("session_id");
 
     if (stripeStatus === "cancelled") {
+      setStep(2);
       setPaymentError("Payment cancelled.");
       window.history.replaceState({}, "", window.location.pathname);
       return;
@@ -382,6 +400,7 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
       }
 
       const pending = JSON.parse(pendingRaw);
+      setStep(2);
       setLoading(true);
 
       (async () => {
@@ -495,7 +514,6 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
       prefill: {
         name: customer.name,
         email: customer.email,
-        // Razorpay wants the number with country context; Indian numbers are fine as-is
         contact: isIndia ? customer.phone : `+${customer.phone}`,
       },
       notes: {
@@ -649,8 +667,10 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
   const placeOrder = async () => {
     setPaymentError("");
 
+    // Safety net: if details somehow became invalid, send the customer back to step 1.
     if (!validate()) {
-      setPaymentError("Please fix the highlighted fields before continuing.");
+      setStep(1);
+      setFormError("Please fix the highlighted fields to continue.");
       return;
     }
     orderIdRef.current = `RFO-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
@@ -723,6 +743,24 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
       </p>
     ) : null;
 
+  // Progress indicator shown at the top of both steps.
+  const StepIndicator = () => (
+    <div className="rf-steps">
+      {[
+        { n: 1, label: "Delivery" },
+        { n: 2, label: "Review & Pay" },
+      ].map((s, i) => (
+        <React.Fragment key={s.n}>
+          {i > 0 && <div className={`rf-step-line ${step >= s.n ? "done" : ""}`} />}
+          <div className={`rf-step ${step === s.n ? "active" : step > s.n ? "done" : ""}`}>
+            <span className="rf-step-num">{step > s.n ? "✓" : s.n}</span>
+            <span className="rf-step-label">{s.label}</span>
+          </div>
+        </React.Fragment>
+      ))}
+    </div>
+  );
+
   if (cart.length === 0 && !orderPlaced) {
     return (
       <div className="page-content" style={{ minHeight: "60vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -762,348 +800,376 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
     <div className="page-content">
       <div className="shop-hero">
         <h1>Checkout</h1>
-        <p>Complete your order</p>
+        <p>{step === 1 ? "Where should we deliver?" : "Review your order & pay"}</p>
       </div>
 
-      <div className="rf-checkout-grid">
-        {/* LEFT: FORM */}
-        <div className="rf-checkout-form" style={{ animation: "fadeSlideIn 0.35s ease" }}>
-          <h2 className="rf-section-title">Delivery Information</h2>
+      <div className="rf-checkout-wrap">
+        <StepIndicator />
 
-          <div style={{ display: "flex", flexDirection: "column", gap: "16px", marginBottom: "28px" }}>
-            <div>
-              <input
-                placeholder="Full Name *"
-                value={customer.name}
-                onChange={e => updateField("name", e.target.value)}
-                autoComplete="name"
-                style={inputStyle("name")}
-                {...focusHandlers("name")}
-              />
-              <ErrorText field="name" />
-            </div>
+        {/* ─────────────── STEP 1: DELIVERY ─────────────── */}
+        {step === 1 && (
+          <div key="step1" style={{ animation: "fadeSlideIn 0.35s ease" }}>
+            <h2 className="rf-section-title">Delivery Information</h2>
 
-            <div className="rf-row-2">
+            <div style={{ display: "flex", flexDirection: "column", gap: "16px", marginBottom: "24px" }}>
               <div>
                 <input
-                  placeholder={isIndia ? "Email" : "Email *"}
-                  type="email"
-                  value={customer.email}
-                  onChange={e => updateField("email", e.target.value)}
-                  autoComplete="email"
-                  style={inputStyle("email")}
-                  {...focusHandlers("email")}
+                  placeholder="Full Name *"
+                  value={customer.name}
+                  onChange={e => updateField("name", e.target.value)}
+                  autoComplete="name"
+                  style={inputStyle("name")}
+                  {...focusHandlers("name")}
                 />
-                <ErrorText field="email" />
+                <ErrorText field="name" />
               </div>
+
+              <div className="rf-row-2">
+                <div>
+                  <input
+                    placeholder={isIndia ? "Email" : "Email *"}
+                    type="email"
+                    value={customer.email}
+                    onChange={e => updateField("email", e.target.value)}
+                    autoComplete="email"
+                    style={inputStyle("email")}
+                    {...focusHandlers("email")}
+                  />
+                  <ErrorText field="email" />
+                </div>
+                <div>
+                  <input
+                    placeholder={isIndia ? "Phone Number *" : "Phone (with country code) *"}
+                    value={customer.phone}
+                    onChange={handlePhoneChange}
+                    inputMode="numeric"
+                    autoComplete="tel"
+                    maxLength={isIndia ? 10 : 15}
+                    style={inputStyle("phone")}
+                    {...focusHandlers("phone")}
+                  />
+                  <ErrorText field="phone" />
+                </div>
+              </div>
+
               <div>
-                <input
-                  placeholder={isIndia ? "Phone Number *" : "Phone (with country code) *"}
-                  value={customer.phone}
-                  onChange={handlePhoneChange}
-                  inputMode="numeric"
-                  autoComplete="tel"
-                  maxLength={isIndia ? 10 : 15}
-                  style={inputStyle("phone")}
-                  {...focusHandlers("phone")}
-                />
-                <ErrorText field="phone" />
-              </div>
-            </div>
-
-            {/* Country */}
-            <div>
-              <select
-                value={customer.country}
-                onChange={handleCountryChange}
-                autoComplete="country-name"
-                style={{ ...inputStyle("country"), appearance: "auto" }}
-                {...focusHandlers("country")}
-              >
-                {COUNTRIES.map(c => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <textarea
-                placeholder="Delivery Address (House No, Street, Landmark) *"
-                value={customer.address}
-                onChange={e => updateField("address", e.target.value)}
-                rows={3}
-                autoComplete="street-address"
-                style={{ ...inputStyle("address"), resize: "vertical" }}
-                {...focusHandlers("address")}
-              />
-              <ErrorText field="address" />
-            </div>
-
-            <div className="rf-row-3">
-              <div>
-                <input
-                  placeholder="City *"
-                  value={customer.city}
-                  onChange={e => updateField("city", e.target.value)}
-                  style={inputStyle("city")}
-                  {...focusHandlers("city")}
-                />
-                <ErrorText field="city" />
-              </div>
-              <div>
-                <input
-                  placeholder={isIndia ? "State *" : "State / Province *"}
-                  value={customer.state}
-                  onChange={e => updateField("state", e.target.value)}
-                  style={inputStyle("state")}
-                  {...focusHandlers("state")}
-                />
-                <ErrorText field="state" />
-              </div>
-              <div className="rf-pincode">
-                <input
-                  placeholder={isIndia ? "Pincode *" : "Postal / ZIP Code *"}
-                  value={customer.pincode}
-                  onChange={handlePincodeChange}
-                  inputMode={isIndia ? "numeric" : "text"}
-                  autoComplete="postal-code"
-                  maxLength={isIndia ? 6 : 10}
-                  style={inputStyle("pincode")}
-                  {...focusHandlers("pincode")}
-                />
-                <ErrorText field="pincode" />
-              </div>
-            </div>
-
-            {/* Address type */}
-            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-              {["Home", "Work", "Other"].map(type => (
-                <button
-                  key={type}
-                  type="button"
-                  onClick={() => updateField("addressType", type)}
-                  style={{
-                    padding: "9px 18px",
-                    borderRadius: "20px",
-                    border: `1.5px solid ${customer.addressType === type ? "var(--primary)" : "var(--border)"}`,
-                    background: customer.addressType === type ? "var(--primary)" : "#fff",
-                    color: customer.addressType === type ? "#fff" : "var(--text)",
-                    fontSize: "12px",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    transition: "all 0.2s ease",
-                  }}
+                <select
+                  value={customer.country}
+                  onChange={handleCountryChange}
+                  autoComplete="country-name"
+                  style={{ ...inputStyle("country"), appearance: "auto" }}
+                  {...focusHandlers("country")}
                 >
-                  {type}
-                </button>
-              ))}
-            </div>
-
-            <textarea
-              placeholder="Order Notes (optional) — e.g. delivery instructions"
-              value={customer.orderNotes}
-              onChange={e => updateField("orderNotes", e.target.value)}
-              rows={2}
-              style={{ ...inputStyle("orderNotes"), resize: "vertical" }}
-              {...focusHandlers("orderNotes")}
-            />
-          </div>
-
-          {/* Gift Wrap */}
-          <div style={{ background: "var(--cream)", padding: "20px", borderRadius: "12px", border: "1px solid var(--border-light)", marginBottom: "28px", transition: "box-shadow 0.2s ease" }}>
-            <label style={{ display: "flex", alignItems: "flex-start", gap: "12px", cursor: "pointer" }}>
-              <input
-                type="checkbox"
-                checked={giftWrap}
-                onChange={e => setGiftWrap(e.target.checked)}
-                style={{ marginTop: "3px", accentColor: "var(--primary)", width: "18px", height: "18px", flexShrink: 0 }}
-              />
-              <div>
-                <p style={{ fontSize: "14px", fontWeight: 700, color: "var(--text)", marginBottom: "4px" }}>🎁 Add Gift Wrapping (+{formatPrice(GIFT_WRAP_PRICE)})</p>
-                <p style={{ fontSize: "12px", color: "var(--text-muted)" }}>Premium box with ribbon & handwritten note</p>
-              </div>
-            </label>
-            {giftWrap && (
-              <textarea
-                placeholder="Add a personal gift message (optional)"
-                value={giftNote}
-                onChange={e => setGiftNote(e.target.value)}
-                rows={2}
-                style={{ width: "100%", marginTop: "12px", padding: "10px 12px", borderRadius: "6px", border: "1.5px solid var(--border)", fontSize: "16px", fontFamily: "inherit", outline: "none", resize: "vertical", boxSizing: "border-box", color: "var(--text)", animation: "fadeSlideIn 0.2s ease" }}
-              />
-            )}
-          </div>
-
-          {/* Trust Icons */}
-          <div style={{ display: "flex", justifyContent: "space-around", padding: "20px", background: "var(--cream)", borderRadius: "12px", border: "1px solid var(--border-light)" }}>
-            {[["🚚", "Free Delivery"], ["🔒", "Secure"], ["🔄", "Easy Return"]].map(([icon, label]) => (
-              <div key={label} style={{ textAlign: "center", fontSize: "11px", color: "var(--text-muted)" }}>
-                <div style={{ fontSize: "24px", marginBottom: "4px" }}>{icon}</div>
-                <div style={{ fontWeight: 600 }}>{label}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* RIGHT: ORDER SUMMARY */}
-        <div className="rf-summary" style={{ animation: "fadeSlideIn 0.45s ease" }}>
-          <div className="rf-summary-card" style={{ background: "#fff", border: "1.5px solid var(--border-light)", borderRadius: "14px", padding: "32px", boxShadow: "0 4px 20px rgba(44,36,24,0.08)", transition: "box-shadow 0.3s ease" }}>
-            <h3 style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "24px", color: "var(--primary)", marginBottom: "24px" }}>Order Summary</h3>
-
-            {/* Items */}
-            <div style={{ maxHeight: "300px", overflowY: "auto", marginBottom: "20px", paddingBottom: "20px", borderBottom: "1px solid var(--border-light)" }}>
-              {cart.map(item => (
-                <div key={item._id || item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px", marginBottom: "14px", fontSize: "13px" }}>
-                  <div style={{ minWidth: 0 }}>
-                    <p style={{ fontWeight: 600, color: "var(--text)", marginBottom: "3px", wordBreak: "break-word" }}>{item.name}</p>
-                    {item.selectedVariant && <p style={{ fontSize: "11px", color: "var(--text-muted)" }}>{item.selectedVariant}</p>}
-                    <p style={{ fontSize: "11px", color: "var(--primary)", fontWeight: 700 }}>× {item.quantity}</p>
-                  </div>
-                  <div style={{ textAlign: "right", fontWeight: 700, color: "var(--text)", whiteSpace: "nowrap" }}>
-                    {formatPrice(item.price * item.quantity)}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Breakdown */}
-            <div style={{ display: "flex", flexDirection: "column", gap: "10px", fontSize: "13px", marginBottom: "16px", paddingBottom: "16px", borderBottom: "1px solid var(--border-light)" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-muted)" }}>
-                <span>Subtotal</span>
-                <span>{formatPrice(subtotal)}</span>
-              </div>
-              {savings > 0 && (
-                <div style={{ display: "flex", justifyContent: "space-between", color: "#27ae60", fontWeight: 700 }}>
-                  <span>Savings</span>
-                  <span>-{formatPrice(savings)}</span>
-                </div>
-              )}
-              {giftWrap && (
-                <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-muted)" }}>
-                  <span>🎁 Gift Wrapping</span>
-                  <span>{formatPrice(GIFT_WRAP_PRICE)}</span>
-                </div>
-              )}
-              {appliedCoupon && couponDiscount > 0 && (
-                <div style={{ display: "flex", justifyContent: "space-between", color: "#27ae60", fontWeight: 700 }}>
-                  <span>🏷 Coupon ({appliedCoupon.code})</span>
-                  <span>-{formatPrice(couponDiscount)}</span>
-                </div>
-              )}
-              <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-muted)" }}>
-                <span>Shipping</span>
-                <span style={{ color: "#27ae60", fontWeight: 700 }}>Free</span>
-              </div>
-            </div>
-
-            {/* Total */}
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: isInternational ? "8px" : "20px", paddingBottom: isInternational ? 0 : "16px", borderBottom: isInternational ? "none" : "1px solid var(--border-light)" }}>
-              <span style={{ fontWeight: 700, fontSize: "14px", color: "var(--text-muted)" }}>TOTAL</span>
-              <span style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "32px", fontWeight: 600, color: "var(--primary)" }}>{formatPrice(total)}</span>
-            </div>
-            {isInternational && (
-              <p style={{ fontSize: "11px", color: "var(--text-muted)", textAlign: "right", marginBottom: "20px", paddingBottom: "16px", borderBottom: "1px solid var(--border-light)" }}>
-                You'll be charged in {currencyCode}
-              </p>
-            )}
-
-            {/* Payment method selector — only for non-INR currencies. */}
-            {isInternational && (
-              <div style={{ marginBottom: "20px" }}>
-                <p style={{ fontSize: "11px", fontWeight: 700, color: "var(--text-muted)", letterSpacing: "1px", textTransform: "uppercase", marginBottom: "10px" }}>
-                  Pay With
-                </p>
-                <div style={{ display: "flex", gap: "10px" }}>
-                  {[
-                    { id: "razorpay", label: "💳 Card (Razorpay)" },
-                    { id: "stripe", label: "💳 Card (Stripe)" },
-                  ].map(opt => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setPaymentMethod(opt.id)}
-                      style={{
-                        flex: 1,
-                        padding: "10px 12px",
-                        borderRadius: "8px",
-                        border: `1.5px solid ${paymentMethod === opt.id ? "var(--primary)" : "var(--border)"}`,
-                        background: paymentMethod === opt.id ? "rgba(196,96,122,0.08)" : "#fff",
-                        color: "var(--text)",
-                        fontSize: "12px",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                        transition: "all 0.2s ease",
-                      }}
-                    >
-                      {opt.label}
-                    </button>
+                  {COUNTRIES.map(c => (
+                    <option key={c} value={c}>{c}</option>
                   ))}
+                </select>
+              </div>
+
+              <div>
+                <textarea
+                  placeholder="Delivery Address (House No, Street, Landmark) *"
+                  value={customer.address}
+                  onChange={e => updateField("address", e.target.value)}
+                  rows={3}
+                  autoComplete="street-address"
+                  style={{ ...inputStyle("address"), resize: "vertical" }}
+                  {...focusHandlers("address")}
+                />
+                <ErrorText field="address" />
+              </div>
+
+              <div className="rf-row-3">
+                <div>
+                  <input
+                    placeholder="City *"
+                    value={customer.city}
+                    onChange={e => updateField("city", e.target.value)}
+                    style={inputStyle("city")}
+                    {...focusHandlers("city")}
+                  />
+                  <ErrorText field="city" />
+                </div>
+                <div>
+                  <input
+                    placeholder={isIndia ? "State *" : "State / Province *"}
+                    value={customer.state}
+                    onChange={e => updateField("state", e.target.value)}
+                    style={inputStyle("state")}
+                    {...focusHandlers("state")}
+                  />
+                  <ErrorText field="state" />
+                </div>
+                <div className="rf-pincode">
+                  <input
+                    placeholder={isIndia ? "Pincode *" : "Postal / ZIP Code *"}
+                    value={customer.pincode}
+                    onChange={handlePincodeChange}
+                    inputMode={isIndia ? "numeric" : "text"}
+                    autoComplete="postal-code"
+                    maxLength={isIndia ? 6 : 10}
+                    style={inputStyle("pincode")}
+                    {...focusHandlers("pincode")}
+                  />
+                  <ErrorText field="pincode" />
                 </div>
               </div>
-            )}
 
-            {paymentError && (
-              <p style={{ fontSize: "12px", color: "#c0392b", fontWeight: 600, marginBottom: "16px", textAlign: "center", lineHeight: 1.5, animation: "fadeSlideIn 0.2s ease" }}>
-                {paymentError}
+              {/* Address type */}
+              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                {["Home", "Work", "Other"].map(type => (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => updateField("addressType", type)}
+                    style={{
+                      padding: "9px 18px",
+                      borderRadius: "20px",
+                      border: `1.5px solid ${customer.addressType === type ? "var(--primary)" : "var(--border)"}`,
+                      background: customer.addressType === type ? "var(--primary)" : "#fff",
+                      color: customer.addressType === type ? "#fff" : "var(--text)",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      transition: "all 0.2s ease",
+                    }}
+                  >
+                    {type}
+                  </button>
+                ))}
+              </div>
+
+              <textarea
+                placeholder="Order Notes (optional) — e.g. delivery instructions"
+                value={customer.orderNotes}
+                onChange={e => updateField("orderNotes", e.target.value)}
+                rows={2}
+                style={{ ...inputStyle("orderNotes"), resize: "vertical" }}
+                {...focusHandlers("orderNotes")}
+              />
+            </div>
+
+            {formError && (
+              <p style={{ fontSize: "12px", color: "#c0392b", fontWeight: 600, marginBottom: "14px", textAlign: "center", animation: "fadeSlideIn 0.2s ease" }}>
+                {formError}
               </p>
             )}
 
-            {/* CTA */}
-            <button
-              onClick={placeOrder}
-              disabled={loading}
-              style={{
-                width: "100%",
-                padding: "16px",
-                background: loading ? "#c4a98a" : "var(--text)",
-                color: "#fff",
-                border: "none",
-                borderRadius: "6px",
-                fontSize: "13px",
-                fontWeight: 700,
-                letterSpacing: "2px",
-                textTransform: "uppercase",
-                cursor: loading ? "not-allowed" : "pointer",
-                marginBottom: "12px",
-                transition: "background 0.25s ease, transform 0.15s ease",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "10px",
-              }}
-              onMouseEnter={e => { if (!loading) e.currentTarget.style.transform = "translateY(-2px)"; }}
-              onMouseLeave={e => { e.currentTarget.style.transform = "translateY(0)"; }}
-            >
-              {loading && (
-                <span
-                  style={{
-                    width: "14px",
-                    height: "14px",
-                    border: "2px solid rgba(255,255,255,0.4)",
-                    borderTopColor: "#fff",
-                    borderRadius: "50%",
-                    display: "inline-block",
-                    animation: "spin 0.7s linear infinite",
-                  }}
-                />
-              )}
-              {loading ? "Processing..." : `Pay ${formatPrice(total)} →`}
+            <button type="button" onClick={goToReview} className="rf-primary-btn">
+              Continue to Review →
             </button>
 
-            <Link
-              to="/shop"
-              style={{ display: "block", textAlign: "center", padding: "13px", background: "var(--cream)", color: "var(--text)", border: "1.5px solid var(--border)", borderRadius: "6px", fontSize: "12px", fontWeight: 700, letterSpacing: "1.5px", textTransform: "uppercase", textDecoration: "none", transition: "all 0.2s" }}
-              onMouseEnter={e => { e.currentTarget.style.background = "#fff"; e.currentTarget.style.borderColor = "var(--text)"; }}
-              onMouseLeave={e => { e.currentTarget.style.background = "var(--cream)"; e.currentTarget.style.borderColor = "var(--border)"; }}
-            >
-              ← Continue Shopping
-            </Link>
+            <Link to="/shop" className="rf-secondary-btn">← Continue Shopping</Link>
 
-            <p style={{ fontSize: "11px", color: "var(--text-muted)", textAlign: "center", marginTop: "16px", lineHeight: "1.6" }}>
-              Need help? <a href="https://wa.me/918690666771" target="_blank" rel="noreferrer" style={{ color: "var(--primary)", fontWeight: 700, textDecoration: "none" }}>WhatsApp us</a>
-            </p>
+            {/* Trust Icons */}
+            <div style={{ display: "flex", justifyContent: "space-around", padding: "20px", background: "var(--cream)", borderRadius: "12px", border: "1px solid var(--border-light)", marginTop: "24px" }}>
+              {[["🚚", "Free Delivery"], ["🔒", "Secure"], ["🔄", "Easy Return"]].map(([icon, label]) => (
+                <div key={label} style={{ textAlign: "center", fontSize: "11px", color: "var(--text-muted)" }}>
+                  <div style={{ fontSize: "24px", marginBottom: "4px" }}>{icon}</div>
+                  <div style={{ fontWeight: 600 }}>{label}</div>
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
+
+        {/* ─────────────── STEP 2: REVIEW & PAY ─────────────── */}
+        {step === 2 && (
+          <div key="step2" style={{ animation: "fadeSlideIn 0.35s ease" }}>
+            <button
+              type="button"
+              onClick={() => { if (!loading) { setPaymentError(""); setStep(1); } }}
+              disabled={loading}
+              className="rf-back-link"
+            >
+              ← Edit delivery details
+            </button>
+
+            {/* Delivery recap */}
+            <div className="rf-card" style={{ marginBottom: "20px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px" }}>
+                <div style={{ minWidth: 0 }}>
+                  <p style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "1px", textTransform: "uppercase", color: "var(--text-muted)", marginBottom: "8px" }}>
+                    Delivering to · {customer.addressType}
+                  </p>
+                  <p style={{ fontSize: "14px", fontWeight: 700, color: "var(--text)", marginBottom: "4px" }}>{customer.name}</p>
+                  <p style={{ fontSize: "13px", color: "var(--text-muted)", lineHeight: 1.6, wordBreak: "break-word" }}>
+                    {customer.address}, {customer.city}, {customer.state} - {customer.pincode}, {customer.country}
+                  </p>
+                  <p style={{ fontSize: "13px", color: "var(--text-muted)", marginTop: "4px" }}>
+                    {isIndia ? customer.phone : `+${customer.phone}`}{customer.email ? ` · ${customer.email}` : ""}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { if (!loading) { setPaymentError(""); setStep(1); } }}
+                  disabled={loading}
+                  style={{ background: "none", border: "none", color: "var(--primary)", fontSize: "12px", fontWeight: 700, cursor: "pointer", flexShrink: 0, padding: 0 }}
+                >
+                  Edit
+                </button>
+              </div>
+            </div>
+
+            <div className="rf-card">
+              <h3 style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "24px", color: "var(--primary)", marginBottom: "20px" }}>Order Summary</h3>
+
+              {/* Items */}
+              <div style={{ maxHeight: "320px", overflowY: "auto", marginBottom: "20px", paddingBottom: "8px", borderBottom: "1px solid var(--border-light)" }}>
+                {cart.map(item => (
+                  <div key={item._id || item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px", marginBottom: "14px", fontSize: "13px" }}>
+                    <div style={{ minWidth: 0 }}>
+                      <p style={{ fontWeight: 600, color: "var(--text)", marginBottom: "3px", wordBreak: "break-word" }}>{item.name}</p>
+                      {item.selectedVariant && <p style={{ fontSize: "11px", color: "var(--text-muted)" }}>{item.selectedVariant}</p>}
+                      <p style={{ fontSize: "11px", color: "var(--primary)", fontWeight: 700 }}>× {item.quantity}</p>
+                    </div>
+                    <div style={{ textAlign: "right", fontWeight: 700, color: "var(--text)", whiteSpace: "nowrap" }}>
+                      {formatPrice(item.price * item.quantity)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Gift Wrap */}
+              <div style={{ background: "var(--cream)", padding: "16px", borderRadius: "12px", border: "1px solid var(--border-light)", marginBottom: "20px" }}>
+                <label style={{ display: "flex", alignItems: "flex-start", gap: "12px", cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={giftWrap}
+                    onChange={e => setGiftWrap(e.target.checked)}
+                    disabled={loading}
+                    style={{ marginTop: "3px", accentColor: "var(--primary)", width: "18px", height: "18px", flexShrink: 0 }}
+                  />
+                  <div>
+                    <p style={{ fontSize: "14px", fontWeight: 700, color: "var(--text)", marginBottom: "4px" }}>🎁 Add Gift Wrapping (+{formatPrice(GIFT_WRAP_PRICE)})</p>
+                    <p style={{ fontSize: "12px", color: "var(--text-muted)" }}>Premium box with ribbon & handwritten note</p>
+                  </div>
+                </label>
+                {giftWrap && (
+                  <textarea
+                    placeholder="Add a personal gift message (optional)"
+                    value={giftNote}
+                    onChange={e => setGiftNote(e.target.value)}
+                    rows={2}
+                    style={{ width: "100%", marginTop: "12px", padding: "10px 12px", borderRadius: "6px", border: "1.5px solid var(--border)", fontSize: "16px", fontFamily: "inherit", outline: "none", resize: "vertical", boxSizing: "border-box", color: "var(--text)", animation: "fadeSlideIn 0.2s ease" }}
+                  />
+                )}
+              </div>
+
+              {/* Breakdown */}
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px", fontSize: "13px", marginBottom: "16px", paddingBottom: "16px", borderBottom: "1px solid var(--border-light)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-muted)" }}>
+                  <span>Subtotal</span>
+                  <span>{formatPrice(subtotal)}</span>
+                </div>
+                {savings > 0 && (
+                  <div style={{ display: "flex", justifyContent: "space-between", color: "#27ae60", fontWeight: 700 }}>
+                    <span>Savings</span>
+                    <span>-{formatPrice(savings)}</span>
+                  </div>
+                )}
+                {giftWrap && (
+                  <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-muted)" }}>
+                    <span>🎁 Gift Wrapping</span>
+                    <span>{formatPrice(GIFT_WRAP_PRICE)}</span>
+                  </div>
+                )}
+                {appliedCoupon && couponDiscount > 0 && (
+                  <div style={{ display: "flex", justifyContent: "space-between", color: "#27ae60", fontWeight: 700 }}>
+                    <span>🏷 Coupon ({appliedCoupon.code})</span>
+                    <span>-{formatPrice(couponDiscount)}</span>
+                  </div>
+                )}
+                <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-muted)" }}>
+                  <span>Shipping</span>
+                  <span style={{ color: "#27ae60", fontWeight: 700 }}>Free</span>
+                </div>
+              </div>
+
+              {/* Total */}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: isInternational ? "8px" : "20px" }}>
+                <span style={{ fontWeight: 700, fontSize: "14px", color: "var(--text-muted)" }}>TOTAL</span>
+                <span style={{ fontFamily: "Cormorant Garamond, serif", fontSize: "32px", fontWeight: 600, color: "var(--primary)" }}>{formatPrice(total)}</span>
+              </div>
+              {isInternational && (
+                <p style={{ fontSize: "11px", color: "var(--text-muted)", textAlign: "right", marginBottom: "20px" }}>
+                  You'll be charged in {currencyCode}
+                </p>
+              )}
+
+              {/* Payment method selector — only for non-INR currencies. */}
+              {isInternational && (
+                <div style={{ marginBottom: "20px" }}>
+                  <p style={{ fontSize: "11px", fontWeight: 700, color: "var(--text-muted)", letterSpacing: "1px", textTransform: "uppercase", marginBottom: "10px" }}>
+                    Pay With
+                  </p>
+                  <div style={{ display: "flex", gap: "10px" }}>
+                    {[
+                      { id: "razorpay", label: "💳 Card (Razorpay)" },
+                      { id: "stripe", label: "💳 Card (Stripe)" },
+                    ].map(opt => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setPaymentMethod(opt.id)}
+                        disabled={loading}
+                        style={{
+                          flex: 1,
+                          padding: "10px 12px",
+                          borderRadius: "8px",
+                          border: `1.5px solid ${paymentMethod === opt.id ? "var(--primary)" : "var(--border)"}`,
+                          background: paymentMethod === opt.id ? "rgba(196,96,122,0.08)" : "#fff",
+                          color: "var(--text)",
+                          fontSize: "12px",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          transition: "all 0.2s ease",
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {paymentError && (
+                <p style={{ fontSize: "12px", color: "#c0392b", fontWeight: 600, marginBottom: "16px", textAlign: "center", lineHeight: 1.5, animation: "fadeSlideIn 0.2s ease" }}>
+                  {paymentError}
+                </p>
+              )}
+
+              {/* CTA */}
+              <button
+                onClick={placeOrder}
+                disabled={loading}
+                className="rf-primary-btn"
+                style={{ background: loading ? "#c4a98a" : "var(--text)", cursor: loading ? "not-allowed" : "pointer" }}
+              >
+                {loading && (
+                  <span
+                    style={{
+                      width: "14px",
+                      height: "14px",
+                      border: "2px solid rgba(255,255,255,0.4)",
+                      borderTopColor: "#fff",
+                      borderRadius: "50%",
+                      display: "inline-block",
+                      animation: "spin 0.7s linear infinite",
+                    }}
+                  />
+                )}
+                {loading ? "Processing..." : `Pay ${formatPrice(total)} →`}
+              </button>
+
+              <Link to="/shop" className="rf-secondary-btn">← Continue Shopping</Link>
+
+              <p style={{ fontSize: "11px", color: "var(--text-muted)", textAlign: "center", marginTop: "16px", lineHeight: "1.6" }}>
+                Need help? <a href="https://wa.me/918690666771" target="_blank" rel="noreferrer" style={{ color: "var(--primary)", fontWeight: 700, textDecoration: "none" }}>WhatsApp us</a>
+              </p>
+            </div>
+          </div>
+        )}
       </div>
 
       <style>{`
@@ -1119,45 +1185,120 @@ function Checkout({ cart, setCart, appliedCoupon, setAppliedCoupon }) {
           to { transform: rotate(360deg); }
         }
 
-        .rf-checkout-grid {
-          max-width: 1200px;
+        /* ---------- Layout: one centered column, every screen size ---------- */
+        .rf-checkout-wrap {
+          width: 100%;
+          max-width: 640px;
           margin: 0 auto;
-          display: grid;
-          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-          gap: 40px;
-          padding: 60px 40px 100px;
-          align-items: start;
+          padding: 40px 24px 120px;
           box-sizing: border-box;
         }
-        .rf-checkout-form,
-        .rf-summary { min-width: 0; }
-        .rf-summary { position: sticky; top: 100px; }
         .rf-section-title {
           font-family: Cormorant Garamond, serif;
           font-size: 28px;
           color: var(--primary);
-          margin-bottom: 28px;
+          margin: 0 0 24px;
         }
         .rf-row-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
         .rf-row-3 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 
-        @media (max-width: 900px) {
-          .rf-checkout-grid {
-            grid-template-columns: minmax(0, 1fr);
-            gap: 28px;
-            padding: 32px 16px 120px;
-          }
-          .rf-summary { position: static; }
-          .rf-section-title { font-size: 24px; margin-bottom: 20px; }
-          .rf-summary-card { padding: 22px !important; }
+        .rf-card {
+          background: #fff;
+          border: 1.5px solid var(--border-light);
+          border-radius: 14px;
+          padding: 24px;
+          box-shadow: 0 4px 20px rgba(44,36,24,0.08);
+          box-sizing: border-box;
         }
 
+        /* ---------- Step indicator ---------- */
+        .rf-steps {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 10px;
+          margin-bottom: 32px;
+        }
+        .rf-step { display: flex; align-items: center; gap: 8px; color: var(--text-light, #a89888); }
+        .rf-step-num {
+          width: 26px; height: 26px; border-radius: 50%;
+          display: inline-flex; align-items: center; justify-content: center;
+          font-size: 12px; font-weight: 700;
+          border: 1.5px solid var(--border);
+          background: #fff;
+        }
+        .rf-step-label { font-size: 12px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
+        .rf-step.active { color: var(--text); }
+        .rf-step.active .rf-step-num { background: var(--primary); border-color: var(--primary); color: #fff; }
+        .rf-step.done { color: var(--primary); }
+        .rf-step.done .rf-step-num { background: #fff; border-color: var(--primary); color: var(--primary); }
+        .rf-step-line { width: 36px; height: 2px; background: var(--border); border-radius: 2px; }
+        .rf-step-line.done { background: var(--primary); }
+
+        /* ---------- Buttons ---------- */
+        .rf-primary-btn {
+          width: 100%;
+          padding: 16px;
+          background: var(--text);
+          color: #fff;
+          border: none;
+          border-radius: 6px;
+          font-size: 13px;
+          font-weight: 700;
+          letter-spacing: 2px;
+          text-transform: uppercase;
+          cursor: pointer;
+          margin-bottom: 12px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 10px;
+          font-family: inherit;
+          transition: transform 0.15s ease, background 0.25s ease;
+        }
+        .rf-primary-btn:active { transform: scale(0.99); }
+        .rf-secondary-btn {
+          display: block;
+          text-align: center;
+          padding: 13px;
+          background: var(--cream);
+          color: var(--text);
+          border: 1.5px solid var(--border);
+          border-radius: 6px;
+          font-size: 12px;
+          font-weight: 700;
+          letter-spacing: 1.5px;
+          text-transform: uppercase;
+          text-decoration: none;
+        }
+        .rf-back-link {
+          background: none;
+          border: none;
+          padding: 0;
+          margin-bottom: 18px;
+          color: var(--text-muted);
+          font-size: 13px;
+          font-weight: 700;
+          cursor: pointer;
+          font-family: inherit;
+        }
+
+        /* ---------- Phones ---------- */
+        @media (max-width: 600px) {
+          .rf-checkout-wrap { padding: 28px 16px 120px; }
+          .rf-section-title { font-size: 24px; margin-bottom: 20px; }
+          .rf-card { padding: 18px; }
+          .rf-step-label { font-size: 11px; letter-spacing: 0.5px; }
+          .rf-step-line { width: 22px; }
+        }
         @media (max-width: 480px) {
           .rf-row-2 { grid-template-columns: minmax(0, 1fr); }
           .rf-row-3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
           .rf-row-3 .rf-pincode { grid-column: 1 / -1; }
         }
 
+        /* Hide floating chatbot / WhatsApp bubbles on checkout (mobile only)
+           so they don't cover the form or the Pay button. */
         @media (max-width: 900px) {
           body.rf-on-checkout .chatbot-fab,
           body.rf-on-checkout .chatbot-toggle,
